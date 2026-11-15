@@ -1,0 +1,240 @@
+import React, { useState } from 'react';
+import { Booking, EWastePickup } from '../types';
+import { updateBooking, updateEWastePickup } from '../services/firebase';
+
+interface TechUpdatePageProps {
+  bookingId: string;
+  bookings: Booking[];
+  ewastePickups?: EWastePickup[];
+}
+
+export default function TechUpdatePage({ bookingId, bookings, ewastePickups = [] }: TechUpdatePageProps) {
+  const [loading, setLoading] = useState(false);
+  const [success, setSuccess] = useState(false);
+  
+  const isEWaste = bookingId.toUpperCase().startsWith('EW');
+  const booking = isEWaste ? null : bookings.find(b => b.id.toLowerCase() === bookingId.toLowerCase());
+  const ewaste = isEWaste ? ewastePickups.find(e => e.id.toLowerCase() === bookingId.toLowerCase()) : null;
+
+  const job: any = isEWaste ? ewaste : booking;
+
+  const handleMarkCompleted = async () => {
+    if (!job) return;
+    setLoading(true);
+    try {
+      if (isEWaste) {
+        await updateEWastePickup(job.id, { status: 'Completed' });
+      } else {
+        await updateBooking(job.id, { status: 'Completed' });
+      }
+      setSuccess(true);
+    } catch (e) {
+      alert("Failed to update status. Please try again.");
+    }
+    setLoading(false);
+  };
+
+  const handleMarkPaidCash = async () => {
+    if (!booking) return;
+    if (!confirm('Are you sure you collected the cash and want to mark this bill as Paid?')) return;
+    
+    setLoading(true);
+    try {
+      await updateBooking(booking.id, { paymentStatus: 'Paid' });
+    } catch (e) {
+      alert("Failed to update payment status. Please try again.");
+    }
+    setLoading(false);
+  };
+
+  const handleMarkCashbackPaid = async () => {
+    if (!ewaste) return;
+    if (!confirm('Are you sure you verified the items and paid the cashback?')) return;
+
+    setLoading(true);
+    try {
+      // Assuming we can mark e-waste as completed or add a paymentStatus if needed.
+      // Currently e-waste only has status. We'll mark it as completed.
+      await updateEWastePickup(ewaste.id, { status: 'Completed' });
+    } catch (e) {
+      alert("Failed to update status. Please try again.");
+    }
+    setLoading(false);
+  };
+
+  if (!job) {
+    return (
+      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
+        <div className="bg-white p-8 rounded-3xl shadow-xl text-center max-w-sm w-full">
+          <i className="fa-solid fa-circle-exclamation text-4xl text-red-500 mb-4"></i>
+          <h2 className="text-xl font-black text-slate-900 mb-2">Job Not Found</h2>
+          <p className="text-sm text-slate-500">The ID in the link is invalid or loading.</p>
+        </div>
+      </div>
+    );
+  }
+
+  // Security Measure: Hide details once completed
+  if (job.status === 'Completed' || success) {
+    return (
+      <div className="min-h-screen bg-slate-50 flex flex-col items-center justify-center p-6">
+        <div className="mb-8 text-center">
+          <h1 className="text-2xl font-black text-blue-900 tracking-tighter uppercase">Cyclarix Tech Portal</h1>
+        </div>
+        <div className="bg-white p-8 rounded-[2.5rem] shadow-xl border border-slate-100 text-center max-w-sm w-full">
+          <i className="fa-solid fa-lock text-5xl text-slate-300 mb-6"></i>
+          <h2 className="text-xl font-black text-slate-900 uppercase tracking-tight mb-2">Link Expired</h2>
+          <p className="text-sm font-semibold text-slate-500 mb-6 leading-relaxed">This job has already been marked as <span className="text-emerald-600 font-black">COMPLETED</span>. For customer privacy, this magic link is now disabled.</p>
+          <div className="bg-emerald-50 text-emerald-800 p-4 rounded-2xl flex items-center justify-center gap-3">
+             <i className="fa-solid fa-circle-check text-xl text-emerald-500"></i>
+             <span className="font-black text-xs uppercase tracking-widest">Job Done</span>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-slate-50 py-12 px-4 sm:px-6 flex flex-col items-center">
+      <div className="mb-8 text-center">
+        <h1 className="text-2xl font-black text-blue-900 tracking-tighter uppercase">Cyclarix Tech Portal</h1>
+        <p className="text-xs font-bold text-slate-500 tracking-widest uppercase mt-1">Field Dispatch Hub</p>
+      </div>
+
+      <div className="bg-white w-full max-w-md p-6 sm:p-8 rounded-[2.5rem] shadow-xl border border-slate-100">
+        <div className="flex justify-between items-start mb-6">
+          <div>
+            <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest block mb-1">Assigned Job</span>
+            <h2 className="text-xl font-black text-slate-900">{job.id}</h2>
+          </div>
+          <span className={`text-[10px] font-black px-3 py-1.5 rounded-full uppercase tracking-wider ${
+            job.status === 'Completed' ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'
+          }`}>
+            {job.status}
+          </span>
+        </div>
+
+        <div className="space-y-4 mb-8">
+          <div className="bg-slate-50 p-4 rounded-2xl">
+            <span className="text-[9px] font-bold text-slate-400 uppercase block mb-1">Service Type</span>
+            <p className="font-bold text-slate-800 text-sm flex items-center gap-2">
+              <i className="fa-solid fa-wrench text-blue-600"></i> {isEWaste ? 'E-Waste Pickup' : job.serviceType}
+            </p>
+          </div>
+          
+          <div className="bg-slate-50 p-4 rounded-2xl">
+            <span className="text-[9px] font-bold text-slate-400 uppercase block mb-1">Customer Details</span>
+            <p className="font-bold text-slate-800 text-sm">{job.customerName}</p>
+            <p className="font-bold text-slate-800 text-sm flex items-center gap-2 mt-1">
+              <i className="fa-solid fa-phone text-emerald-600"></i> {job.customerPhone}
+            </p>
+          </div>
+
+          <div className="bg-slate-50 p-4 rounded-2xl">
+            <span className="text-[9px] font-bold text-slate-400 uppercase block mb-1">Service Address</span>
+            <p className="font-bold text-slate-800 text-sm flex items-start gap-2">
+              <i className="fa-solid fa-location-dot text-red-500 mt-0.5"></i> 
+              <span className="leading-snug">{job.address}</span>
+            </p>
+          </div>
+
+          <div className="bg-slate-50 p-4 rounded-2xl">
+            <span className="text-[9px] font-bold text-slate-400 uppercase block mb-1">Scheduled Slot</span>
+            <p className="font-bold text-slate-800 text-sm flex items-center gap-2">
+              <i className="fa-solid fa-calendar-check text-blue-600"></i> {isEWaste ? `${job.date} • ${job.timeSlot}` : job.timeSlot}
+            </p>
+          </div>
+
+          {isEWaste && ewaste && (
+            <div className="bg-slate-50 p-4 rounded-2xl">
+              <span className="text-[9px] font-bold text-slate-400 uppercase block mb-2">Items for Pickup</span>
+              <div className="flex flex-col gap-2">
+                {ewaste.items.map((item, idx) => (
+                  <div key={idx} className="flex justify-between items-center text-xs font-bold text-slate-700">
+                    <span>{item.category}</span>
+                    <span className="bg-white border border-slate-200 px-2 py-0.5 rounded">x{item.quantity}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {!isEWaste && booking && (
+            <div className="bg-slate-50 p-4 rounded-2xl border-2 border-emerald-100">
+              <span className="text-[9px] font-bold text-slate-400 uppercase block mb-2">Billing & Payment</span>
+              <div className="flex justify-between items-center mb-2">
+                <span className="text-xs font-bold text-slate-600">Total Price:</span>
+                <span className="text-sm font-black text-slate-900">₹{booking.price}</span>
+              </div>
+              {booking.tokenPaid && (
+                <div className="flex justify-between items-center mb-2 text-emerald-600">
+                  <span className="text-xs font-bold">Token Paid:</span>
+                  <span className="text-sm font-black">-₹99</span>
+                </div>
+              )}
+              
+              <div className="flex justify-between items-center pt-2 border-t border-slate-200">
+                <span className="text-xs font-black uppercase text-slate-800">Status:</span>
+                <span className={`text-[10px] font-black px-2 py-1 rounded uppercase tracking-wider ${
+                  booking.paymentStatus === 'Paid' ? 'bg-emerald-100 text-emerald-700' : 'bg-red-100 text-red-700'
+                }`}>
+                  {booking.paymentStatus}
+                </span>
+              </div>
+
+              {booking.paymentStatus === 'Pending' && (
+                <div className="mt-4 pt-4 border-t border-emerald-100">
+                  <p className="text-xs font-black text-slate-800 mb-3">To Collect: <span className="text-red-600">₹{booking.tokenPaid ? booking.price - 99 : booking.price}</span></p>
+                  <button
+                    onClick={handleMarkPaidCash}
+                    disabled={loading}
+                    className="w-full bg-emerald-100 hover:bg-emerald-200 text-emerald-800 disabled:opacity-50 font-black uppercase text-[10px] tracking-widest px-4 py-3 rounded-xl transition-all active:scale-95 flex items-center justify-center gap-2"
+                  >
+                    <i className="fa-solid fa-money-bill-wave"></i>
+                    Collect Cash & Mark Paid
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
+          {isEWaste && ewaste && (
+            <div className="bg-slate-50 p-4 rounded-2xl border-2 border-emerald-100">
+              <span className="text-[9px] font-bold text-slate-400 uppercase block mb-2">Payout Details</span>
+              <div className="flex justify-between items-center mb-2">
+                <span className="text-xs font-bold text-slate-600">Est. Cashback:</span>
+                <span className="text-sm font-black text-emerald-600">₹{ewaste.estimatedCashback}</span>
+              </div>
+              <div className="mt-4 pt-4 border-t border-emerald-100">
+                <button
+                  onClick={handleMarkCashbackPaid}
+                  disabled={loading}
+                  className="w-full bg-emerald-100 hover:bg-emerald-200 text-emerald-800 disabled:opacity-50 font-black uppercase text-[10px] tracking-widest px-4 py-3 rounded-xl transition-all active:scale-95 flex items-center justify-center gap-2"
+                >
+                  <i className="fa-solid fa-money-bill-wave"></i>
+                  Verify Items & Complete Pickup
+                </button>
+              </div>
+            </div>
+          )}
+
+        </div>
+
+        {!isEWaste && (
+          <button
+            onClick={handleMarkCompleted}
+            disabled={loading}
+            className="w-full bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white font-black uppercase text-sm tracking-widest px-6 py-4 rounded-2xl transition-all shadow-lg active:scale-95 flex items-center justify-center gap-3"
+          >
+            {loading ? (
+              <i className="fa-solid fa-circle-notch fa-spin"></i>
+            ) : (
+              <i className="fa-solid fa-check-double"></i>
+            )}
+            {loading ? 'Updating...' : 'Mark Job as Completed'}
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}

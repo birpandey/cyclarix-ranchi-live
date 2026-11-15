@@ -1,0 +1,361 @@
+/// <reference types="vite/client" />
+import { initializeApp, getApps, getApp } from 'firebase/app';
+import { 
+  getFirestore, 
+  collection, 
+  doc, 
+  setDoc, 
+  addDoc,
+  getDocs, 
+  updateDoc, 
+  onSnapshot, 
+  query, 
+  orderBy,
+  writeBatch
+} from 'firebase/firestore';
+import { Booking, EWastePickup, StockItem, RentalItem } from '../types.ts';
+import { STOCK_ITEMS as SEED_STOCK, RENTAL_ITEMS as SEED_RENTAL } from '../constants.tsx';
+
+// ----------------------------------------------------
+// 1. Firebase Config & Validation Checking
+// ----------------------------------------------------
+const firebaseConfig = {
+  apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
+  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN,
+  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID,
+  storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET,
+  messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID,
+  appId: import.meta.env.VITE_FIREBASE_APP_ID,
+};
+
+// Check if credentials are valid and NOT placeholder template values
+const isFirebaseConfigValid = 
+  firebaseConfig.apiKey && 
+  firebaseConfig.apiKey !== 'PLACEHOLDER_FIREBASE_API_KEY' &&
+  firebaseConfig.projectId && 
+  firebaseConfig.projectId !== 'PLACEHOLDER_FIREBASE_PROJECT_ID';
+
+let db: any = null;
+
+if (isFirebaseConfigValid) {
+  try {
+    const app = getApps().length === 0 ? initializeApp(firebaseConfig) : getApp();
+    db = getFirestore(app);
+    console.info('🔥 Cyclarix: Firebase Firestore initialized successfully.');
+  } catch (error) {
+    console.error('⚠️ Cyclarix: Failed to initialize Firebase app:', error);
+  }
+} else {
+  console.warn('⚡ Cyclarix: No valid Firebase environment keys found. Running in high-fidelity sandbox database mode.');
+}
+
+
+const initialBookings: Booking[] = [
+  {
+    id: 'BK001',
+    customerName: 'Amit Kumar',
+    customerPhone: '+91 94311 09876',
+    address: 'Harmu Housing Colony, Ranchi',
+    serviceType: 'AC Repair & Service',
+    timeSlot: '2026-05-20 • 02:00 PM - 04:00 PM',
+    status: 'Pending',
+    paymentStatus: 'Pending',
+    price: 499,
+    createdAt: '2026-05-20'
+  },
+  {
+    id: 'BK002',
+    customerName: 'Priya Oraon',
+    customerPhone: '+91 99999 99999',
+    address: 'Kanke Road, Ranchi',
+    serviceType: 'RO Repair & Service',
+    timeSlot: '2026-05-19 • 10:00 AM - 12:00 PM',
+    status: 'Completed',
+    paymentStatus: 'Paid',
+    price: 349,
+    rating: 5,
+    review: 'Excellent filtration check and quick TDS adjustment in 30 minutes!',
+    createdAt: '2026-05-19'
+  }
+];
+
+const initialEWaste: EWastePickup[] = [
+  {
+    id: 'EW001',
+    customerName: 'Suresh Mundu',
+    customerPhone: '+91 99313 45678',
+    address: 'Tech Plaza, Lalpur, Ranchi',
+    items: [{ category: 'Laptops & PCs', quantity: 2 }],
+    date: '2026-05-22',
+    timeSlot: '09:00 AM - 12:00 PM',
+    estimatedCashback: 1600,
+    status: 'Scheduled',
+    createdAt: '2026-05-20'
+  }
+];
+
+// Load fallback database from localStorage on startup
+const getLocalFallbackBookings = (): Booking[] => {
+  try {
+    const raw = localStorage.getItem('cyclarix_fallback_bookings');
+    return raw ? JSON.parse(raw) : [];
+  } catch {
+    return [];
+  }
+};
+
+const saveLocalFallbackBooking = (booking: Booking) => {
+  try {
+    const bookings = getLocalFallbackBookings();
+    if (!bookings.some(b => b.id === booking.id)) {
+      bookings.unshift(booking);
+      localStorage.setItem('cyclarix_fallback_bookings', JSON.stringify(bookings));
+    }
+  } catch (e) {
+    console.error("Local storage save failed:", e);
+  }
+};
+
+const updateLocalFallbackBooking = (bookingId: string, updates: Partial<Booking>) => {
+  try {
+    const bookings = getLocalFallbackBookings();
+    const updated = bookings.map(b => b.id === bookingId ? { ...b, ...updates } : b);
+    localStorage.setItem('cyclarix_fallback_bookings', JSON.stringify(updated));
+  } catch (e) {
+    console.error("Local storage update failed:", e);
+  }
+};
+
+let sandboxBookings = [...getLocalFallbackBookings(), ...initialBookings];
+let sandboxEWaste = [...initialEWaste];
+
+// Memory Subscriptions for Mock Database
+const bookingListeners = new Set<(bookings: Booking[]) => void>();
+const ewasteListeners = new Set<(pickups: EWastePickup[]) => void>();
+
+const triggerBookingListeners = () => bookingListeners.forEach(cb => cb([...sandboxBookings]));
+const triggerEwasteListeners = () => ewasteListeners.forEach(cb => cb([...sandboxEWaste]));
+
+// ----------------------------------------------------
+// 3. Smart Self-Seeding Database Initializer (Live Firebase)
+// ----------------------------------------------------
+export async function seedDatabaseIfEmpty() {
+  if (!db) return;
+  try {
+
+    const stockSnap = await getDocs(collection(db, 'cyclarix_stock'));
+    if (stockSnap.empty) {
+      console.info('🌱 Seeding certified Refurbished Inventory in Firestore...');
+      const batch = writeBatch(db);
+      SEED_STOCK.forEach(item => {
+        const d = doc(collection(db, 'cyclarix_stock'), item.id);
+        batch.set(d, { ...item, visibility: 'Show' });
+      });
+      await batch.commit();
+    }
+
+    const rentalSnap = await getDocs(collection(db, 'cyclarix_rental'));
+    if (rentalSnap.empty) {
+      console.info('🌱 Seeding rental packages in Firestore...');
+      const batch = writeBatch(db);
+      SEED_RENTAL.forEach(item => {
+        const d = doc(collection(db, 'cyclarix_rental'), item.id);
+        batch.set(d, item);
+      });
+      await batch.commit();
+    }
+
+    const bookingSnap = await getDocs(collection(db, 'cyclarix_bookings'));
+    if (bookingSnap.empty) {
+      const batch = writeBatch(db);
+      initialBookings.forEach(b => {
+        const d = doc(collection(db, 'cyclarix_bookings'), b.id);
+        batch.set(d, b);
+      });
+      await batch.commit();
+    }
+  } catch (error) {
+    console.error('⚠️ Seeding Firestore database failed:', error);
+  }
+}
+
+// Automatically seed when live Firestore is connected
+if (db) {
+  seedDatabaseIfEmpty();
+}
+
+// ----------------------------------------------------
+// 4. Core Synchronized Adapter Operations (CRUD / Real-time)
+// ----------------------------------------------------
+
+
+/**
+ * Subscribe to customer Booking tickets in Real-Time
+ */
+export function subscribeToBookings(onUpdate: (bookings: Booking[]) => void): () => void {
+  if (db) {
+    return onSnapshot(collection(db, 'cyclarix_bookings'), (snap) => {
+      const dbBookings: Booking[] = [];
+      snap.forEach(d => {
+        dbBookings.push(d.data() as Booking);
+      });
+      
+      const fallbacks = getLocalFallbackBookings();
+      const merged = [...dbBookings];
+      fallbacks.forEach(fb => {
+        if (!merged.some(dbb => dbb.id === fb.id)) {
+          merged.push(fb);
+        }
+      });
+
+      // Sort bookings with newest at the top
+      merged.sort((a, b) => b.id.localeCompare(a.id));
+      onUpdate(merged);
+    }, (error) => {
+      console.warn("Firestore subscription failed, falling back entirely to local sandbox:", error);
+      bookingListeners.add(onUpdate);
+      onUpdate([...sandboxBookings]);
+    });
+  } else {
+    bookingListeners.add(onUpdate);
+    onUpdate([...sandboxBookings]);
+    return () => {
+      bookingListeners.delete(onUpdate);
+    };
+  }
+}
+
+/**
+ * Subscribe to doorstep E-Waste scheduling pickup logs
+ */
+export function subscribeToEWaste(onUpdate: (pickups: EWastePickup[]) => void): () => void {
+  if (db) {
+    return onSnapshot(collection(db, 'cyclarix_ewaste'), (snap) => {
+      const pickups: EWastePickup[] = [];
+      snap.forEach(d => {
+        pickups.push(d.data() as EWastePickup);
+      });
+      pickups.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+      onUpdate(pickups);
+    }, (error) => {
+      console.warn("Firestore ewaste subscription failed, falling back entirely to local sandbox:", error);
+      ewasteListeners.add(onUpdate);
+      onUpdate([...sandboxEWaste]);
+    });
+  } else {
+    ewasteListeners.add(onUpdate);
+    onUpdate([...sandboxEWaste]);
+    return () => {
+      ewasteListeners.delete(onUpdate);
+    };
+  }
+}
+
+/**
+ * Create a new service booking document
+ */
+export async function addBooking(booking: Booking): Promise<void> {
+  if (db) {
+    try {
+      await setDoc(doc(db, 'cyclarix_bookings', booking.id), booking);
+      saveLocalFallbackBooking(booking); // Also keep copy locally
+    } catch (error) {
+      console.warn("Firebase write failed, falling back to local storage:", error);
+      sandboxBookings.unshift(booking);
+      triggerBookingListeners();
+      saveLocalFallbackBooking(booking);
+    }
+  } else {
+    sandboxBookings.unshift(booking);
+    triggerBookingListeners();
+  }
+}
+
+/**
+ * Update an existing booking ticket (status, review, payments, technician assignments)
+ */
+export async function updateBooking(bookingId: string, updates: Partial<Booking>): Promise<void> {
+  if (db) {
+    try {
+      await updateDoc(doc(db, 'cyclarix_bookings', bookingId), updates);
+      updateLocalFallbackBooking(bookingId, updates); // Also update copy locally
+    } catch (error) {
+      console.warn("Firebase update failed, falling back to local storage:", error);
+      sandboxBookings = sandboxBookings.map(b => b.id === bookingId ? { ...b, ...updates } : b);
+      triggerBookingListeners();
+      updateLocalFallbackBooking(bookingId, updates);
+    }
+  } else {
+    sandboxBookings = sandboxBookings.map(b => b.id === bookingId ? { ...b, ...updates } : b);
+    triggerBookingListeners();
+  }
+}
+
+
+/**
+ * Add a new E-waste scheduling pickup log
+ */
+export async function addEWastePickup(pickup: EWastePickup): Promise<void> {
+  if (db) {
+    try {
+      await setDoc(doc(db, 'cyclarix_ewaste', pickup.id), pickup);
+    } catch (error) {
+      console.warn("Firebase ewaste write failed, falling back to local sandbox:", error);
+      sandboxEWaste.unshift(pickup);
+      triggerEwasteListeners();
+    }
+  } else {
+    sandboxEWaste.unshift(pickup);
+    triggerEwasteListeners();
+  }
+}
+
+/**
+ * Update an existing E-waste pickup log
+ */
+export async function updateEWastePickup(pickupId: string, updates: Partial<EWastePickup>): Promise<void> {
+  if (db) {
+    await updateDoc(doc(db, 'cyclarix_ewaste', pickupId), updates);
+  } else {
+    sandboxEWaste = sandboxEWaste.map(p => p.id === pickupId ? { ...p, ...updates } : p);
+    triggerEwasteListeners();
+  }
+}
+
+/**
+ * Fetch certified store refurbished stock items from Firestore or SEED_STOCK fallbacks
+ */
+export async function getStockItems(): Promise<StockItem[]> {
+  if (db) {
+    try {
+      const snap = await getDocs(collection(db, 'cyclarix_stock'));
+      if (!snap.empty) {
+        const list: StockItem[] = [];
+        snap.forEach(d => list.push(d.data() as StockItem));
+        return list;
+      }
+    } catch (e) {
+      console.error('Error fetching stock from firestore:', e);
+    }
+  }
+  return SEED_STOCK.map(s => ({ ...s, grade: s.grade as any, visibility: 'Show' }));
+}
+
+/**
+ * Fetch rental items from Firestore or SEED_RENTAL fallbacks
+ */
+export async function getRentalItems(): Promise<RentalItem[]> {
+  if (db) {
+    try {
+      const snap = await getDocs(collection(db, 'cyclarix_rental'));
+      if (!snap.empty) {
+        const list: RentalItem[] = [];
+        snap.forEach(d => list.push(d.data() as RentalItem));
+        return list;
+      }
+    } catch (e) {
+      console.error('Error fetching rental from firestore:', e);
+    }
+  }
+  return SEED_RENTAL;
+}

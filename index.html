@@ -1,0 +1,150 @@
+
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Cyclarix | Appliance Repair, E-Waste Pickup & Refurbished Electronics in Ranchi</title>
+    <script>
+      // Initialize process shim safely without overwriting existing environment variables
+      window.process = window.process || {};
+      window.process.env = window.process.env || {};
+      window.process.cwd = window.process.cwd || (() => "/");
+    </script>
+    <meta name="description" content="Book verified technicians for AC, refrigerator, RO & appliance repair services in Ranchi. Buy refurbished electronics & schedule free e-waste pickup with Cyclarix." />
+    <meta name="keywords" content="appliance repair Ranchi, AC repair in Ranchi, refrigerator repair in Ranchi, electrician in Ranchi, e-waste pickup in Ranchi, refurbished electronics Ranchi, Cyclarix" />
+    <meta property="og:title" content="Cyclarix | Appliance Repair, E-Waste Pickup & Refurbished Electronics in Ranchi" />
+    <meta property="og:description" content="Book verified technicians for AC, refrigerator, RO & appliance repair services in Ranchi. Buy refurbished electronics & schedule free e-waste pickup with Cyclarix." />
+    <meta property="og:type" content="website" />
+    <meta property="og:image" content="https://images.unsplash.com/photo-1550009158-9ebf69173e03?auto=format&fit=crop&w=1200&q=80" />
+    <link rel="canonical" href="https://cyclarix.com/" />
+    
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🔄</text></svg>">
+    
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" />
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    
+    <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@type": "LocalBusiness",
+      "name": "CYCLARIX",
+      "image": "https://images.unsplash.com/photo-1550009158-9ebf69173e03?auto=format&fit=crop&w=1200&q=80",
+      "@id": "https://cyclarix.com",
+      "url": "https://cyclarix.com",
+      "telephone": "+918340483779",
+      "address": {
+        "@type": "PostalAddress",
+        "streetAddress": "Lohardaga Market",
+        "addressLocality": "Lohardaga",
+        "addressRegion": "JH",
+        "postalCode": "835302",
+        "addressCountry": "IN"
+      },
+      "geo": {
+        "@type": "GeoCoordinates",
+        "latitude": 23.4411,
+        "longitude": 84.6811
+      },
+      "areaServed": ["Lohardaga", "Ranchi", "Gumla"]
+    }
+    </script>
+
+    <style>
+      :root {
+        --brand-blue: #1e3a8a;
+        --brand-slate: #475569;
+        --brand-green: #15803d;
+      }
+      html {
+        scroll-behavior: smooth;
+      }
+      body {
+        font-family: 'Plus Jakarta Sans', sans-serif;
+        background-color: #ffffff;
+        -webkit-font-smoothing: antialiased;
+        overflow-x: hidden;
+      }
+      section[id], div[id], [id] {
+        scroll-margin-top: 110px;
+      }
+      .reveal {
+        opacity: 0;
+        transform: translateY(20px);
+        transition: opacity 0.8s cubic-bezier(0.16, 1, 0.3, 1), transform 0.8s cubic-bezier(0.16, 1, 0.3, 1);
+        pointer-events: auto;
+      }
+      .reveal.active {
+        opacity: 1;
+        transform: translateY(0);
+      }
+      .product-card {
+        border: 1px solid #e2e8f0;
+        transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+      }
+      .product-card:hover {
+        border-color: var(--brand-blue);
+        transform: translateY(-4px);
+        box-shadow: 0 10px 30px -10px rgba(30, 58, 138, 0.1);
+      }
+      .glass {
+        background: rgba(255, 255, 255, 0.9);
+        backdrop-filter: blur(16px);
+        -webkit-backdrop-filter: blur(16px);
+      }
+      ::selection {
+        background: #1e3a8a;
+        color: #ffffff;
+      }
+    </style>
+    <script type="importmap">
+    {
+      "imports": {
+        "react": "https://esm.sh/react@19",
+        "react-dom": "https://esm.sh/react-dom@19",
+        "react-dom/client": "https://esm.sh/react-dom@19/client",
+        "@google/genai": "https://esm.sh/@google/genai@1.38.0",
+        "react-dom/": "https://esm.sh/react-dom@19/",
+        "react/": "https://esm.sh/react@19/"
+      }
+    }
+    </script>
+  <link rel="stylesheet" href="/index.css">
+</head>
+  <body class="text-slate-800">
+    <div id="root"></div>
+    <script type="module" src="./index.tsx"></script>
+    <script>
+      const revealObserver = new IntersectionObserver((entries) => {
+        entries.forEach(entry => {
+          if (entry.isIntersecting) {
+            entry.target.classList.add('active');
+            revealObserver.unobserve(entry.target);
+          }
+        });
+      }, { threshold: 0.1, rootMargin: '0px 0px -50px 0px' });
+
+      const mutationObserver = new MutationObserver((mutations) => {
+        mutations.forEach((mutation) => {
+          mutation.addedNodes.forEach((node) => {
+            if (node.nodeType === 1) {
+              if (node.classList.contains('reveal')) revealObserver.observe(node);
+              node.querySelectorAll('.reveal').forEach(el => revealObserver.observe(el));
+            }
+          });
+        });
+      });
+
+      mutationObserver.observe(document.body, { childList: true, subtree: true });
+      
+      window.addEventListener('load', () => {
+        document.querySelectorAll('.reveal').forEach(el => revealObserver.observe(el));
+        setTimeout(() => {
+          document.querySelectorAll('.reveal:not(.active)').forEach(el => el.classList.add('active'));
+        }, 1500);
+      });
+    </script>
+  <script type="module" src="/index.tsx"></script>
+</body>
+</html>
