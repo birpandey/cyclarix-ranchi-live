@@ -5,7 +5,7 @@ import { getSmartAssistantResponse } from '../services/geminiService.ts';
 const Assistant: React.FC = () => {
   const [isOpen, setIsOpen] = useState(false);
   const [messages, setMessages] = useState<{role: 'bot' | 'user', text: string}[]>([
-    {role: 'bot', text: 'Hi! I’m the CYCLARIX assistant. Ask me about our grading or refurbishment process. For orders, I’ll connect you with our WhatsApp team!'}
+    {role: 'bot', text: 'Hi! I’m the CYCLARIX Ranchi assistant. Ask me about AC or appliance repair rates, ₹49–₹99 booking tokens, or our 60-minute doorstep dispatch.'}
   ]);
   const [input, setInput] = useState('');
   const [isLoading, setIsLoading] = useState(false);
@@ -35,7 +35,7 @@ const Assistant: React.FC = () => {
     }
   };
 
-  const supportMessage = encodeURIComponent("Hi CYCLARIX Support Team, I was chatting with your AI assistant and have some specific questions regarding your refurbished electronics and local services.");
+  const supportMessage = encodeURIComponent("Hi CYCLARIX Ranchi Support, I have a question about booking a technician for appliance repair.");
 
   return (
     <div className="fixed bottom-6 right-6 z-[1000] flex flex-col items-end">
@@ -89,7 +89,7 @@ const Assistant: React.FC = () => {
                 value={input} 
                 onChange={(e) => setInput(e.target.value)} 
                 onKeyPress={(e) => e.key === 'Enter' && handleSend()} 
-                placeholder="Ask about Grading..." 
+                placeholder="Ask about rates, tokens, warranty..." 
                 className="flex-1 px-5 py-4 bg-slate-100 rounded-2xl text-[13px] font-bold outline-none border-2 border-transparent focus:border-blue-900/10 focus:bg-white transition-all" 
               />
               <button 
