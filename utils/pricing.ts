@@ -158,16 +158,17 @@ export function calculateSettlement(
   };
 }
 
-export function buildTechDispatchUrl(bookingId: string): string {
+export function buildTechDispatchUrl(bookingId: string, techToken?: string): string {
   const origin = typeof window !== 'undefined' && window.location?.origin
     ? window.location.origin
-    : 'https://cyclarix-ranchi-live.vercel.app';
-  return `${origin}/?tech_id=${encodeURIComponent(bookingId)}`;
+    : 'https://cyclarix.in';
+  const tokenParam = techToken ? `&token=${encodeURIComponent(techToken)}` : '';
+  return `${origin}/?tech_id=${encodeURIComponent(bookingId)}${tokenParam}`;
 }
 
 export function buildWhatsAppDispatchLink(booking: Booking): string {
   const tokenAmt = getBookingTokenAmount(booking);
-  const dispatchUrl = buildTechDispatchUrl(booking.id);
+  const dispatchUrl = buildTechDispatchUrl(booking.id, booking.techToken);
   const waMessage =
     `Hi Cyclarix Ranchi! I have booked a verified technician and paid the ₹${tokenAmt} token.\n\n` +
     `📝 Booking ID: ${booking.id}\n` +

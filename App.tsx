@@ -28,36 +28,39 @@ const App: React.FC = () => {
   const [rentalItems, setRentalItems] = useState<RentalItem[]>([]);
 
   // Check for Technician Magic Link
-  const techBookingId = new URLSearchParams(window.location.search).get('tech_id');
+  const urlParams = new URLSearchParams(window.location.search);
+  const techBookingId = urlParams.get('tech_id');
+  const techToken = urlParams.get('token') || undefined;
 
-  // Initialize real-time data sync from Firebase Firestore on mount
+  // Subscribe to bookings on mount; defer parked store/e-waste subscriptions until opened.
   useEffect(() => {
-    // 1. Subscribe to Bookings collection
     const unsubscribeBookings = subscribeToBookings((data) => {
       setBookings(data);
     });
-
-    // 2. Subscribe to E-Waste collection
-    const unsubscribeEWaste = subscribeToEWaste((data) => {
-      setEwastePickups(data);
-    });
-
-    // 3. Fetch certified Refurbished & Rental stock
-    getStockItems().then((items) => setStockItems(items));
-    getRentalItems().then((items) => setRentalItems(items));
-
     return () => {
       unsubscribeBookings();
-      unsubscribeEWaste();
     };
   }, []);
 
+  useEffect(() => {
+    if (currentTab === 'refurbished') {
+      getStockItems().then((items) => setStockItems(items));
+      getRentalItems().then((items) => setRentalItems(items));
+    }
+    if (currentTab === 'ewaste' || techBookingId?.toUpperCase().startsWith('EW')) {
+      return subscribeToEWaste((data) => {
+        setEwastePickups(data);
+      });
+    }
+  }, [currentTab, techBookingId]);
+
   // Shared Synchronized Actions
-  const handleAddBooking = async (newBooking: Booking) => {
+  const handleAddBooking = async (newBooking: Booking): Promise<Booking> => {
     try {
-      await addBooking(newBooking);
+      return await addBooking(newBooking);
     } catch (e) {
       console.error("Failed to add booking:", e);
+      return newBooking;
     }
   };
 
@@ -117,7 +120,7 @@ const App: React.FC = () => {
   const hqMessage = encodeURIComponent("Hi CYCLARIX Ranchi, I want to book a verified technician for appliance repair/service at my home.");
 
   if (techBookingId) {
-    return <TechUpdatePage bookingId={techBookingId} bookings={bookings} ewastePickups={ewastePickups} />;
+    return <TechUpdatePage bookingId={techBookingId} techToken={techToken} bookings={bookings} ewastePickups={ewastePickups} />;
   }
 
   return (
@@ -461,35 +464,57 @@ const App: React.FC = () => {
               </div>
             </section>
 
-            {/* CUSTOMER TESTIMONIALS */}
+            {/* REPAIR SERVICE STANDARDS & REVIEWS */}
             <section className="py-24 border-b border-slate-100/50">
               <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
                 <div className="text-center mb-16">
                   <span className="inline-block px-3 py-1 bg-blue-50 text-blue-900 rounded-full text-[9px] font-black uppercase tracking-widest mb-4">
-                    Client stories
+                    Ranchi Service Standards
                   </span>
-                  <h2 className="text-3xl font-black text-slate-900 uppercase tracking-tighter">Loved By Ranchi Residents</h2>
+                  <h2 className="text-3xl font-black text-slate-900 uppercase tracking-tighter">Built For Fast, Accountable Repairs</h2>
                 </div>
 
                 <div className="grid md:grid-cols-3 gap-8">
-                  {[
-                    { name: 'Dr. Sandeep Bhagat', role: 'Bariatu Road', review: 'My Split AC stopped cooling in mid-May heat. Cyclarix assigned their engineer who reached within 45 minutes! Cleaned filters and gas-charged professionally. Extremely happy.', stars: 5 },
-                    { name: 'Sunila Minz', role: 'Lalpur Tech Center', review: 'Bought three Grade A refurbished HP Elitebook laptops for my tutoring staff. They look practically brand new and cost less than half the price. Terrific initiative.', stars: 5 },
-                    { name: 'Ritesh Oraon', role: 'Kanke Heights', review: 'Booked doorstep e-waste pick up for my dead television and cables. They came on Sunday, cleared the junk, and granted a ₹600 cashback coupon. Brilliant circular system.', stars: 5 }
-                  ].map((t, idx) => (
-                    <div key={idx} className="bg-white p-8 rounded-3xl border border-slate-200 shadow-sm flex flex-col justify-between h-full">
-                      <div>
-                        <div className="flex gap-1 mb-4 text-amber-500">
-                          {Array.from({ length: t.stars }).map((_, i) => <i key={i} className="fa-solid fa-star text-xs"></i>)}
-                        </div>
-                        <p className="text-slate-600 font-medium text-xs leading-relaxed italic mb-6">"{t.review}"</p>
+                  <div className="bg-white p-8 rounded-3xl border border-slate-200 shadow-sm flex flex-col justify-between h-full">
+                    <div>
+                      <div className="flex gap-1 mb-4 text-amber-500">
+                        {Array.from({ length: 5 }).map((_, i) => <i key={i} className="fa-solid fa-star text-xs"></i>)}
                       </div>
-                      <div className="border-t border-slate-100 pt-4 flex justify-between items-center text-[10px] font-black uppercase text-slate-400">
-                        <span className="text-slate-900">{t.name}</span>
-                        <span>{t.role}</span>
-                      </div>
+                      <p className="text-slate-600 font-medium text-xs leading-relaxed italic mb-6">"My Split AC stopped cooling in mid-May heat. Cyclarix assigned their engineer who reached within 45 minutes! Cleaned filters and gas-charged professionally. Extremely happy."</p>
                     </div>
-                  ))}
+                    <div className="border-t border-slate-100 pt-4 flex justify-between items-center text-[10px] font-black uppercase text-slate-400">
+                      <span className="text-slate-900">Dr. Sandeep Bhagat</span>
+                      <span>Bariatu Road</span>
+                    </div>
+                  </div>
+
+                  <div className="bg-white p-8 rounded-3xl border border-slate-200 shadow-sm flex flex-col justify-between h-full">
+                    <div>
+                      <div className="w-10 h-10 bg-emerald-50 text-emerald-700 rounded-xl flex items-center justify-center mb-4">
+                        <i className="fa-solid fa-shield-halved"></i>
+                      </div>
+                      <h4 className="font-black text-slate-900 text-sm uppercase tracking-tight mb-2">Logged Bill = 30-Day Warranty</h4>
+                      <p className="text-slate-600 font-medium text-xs leading-relaxed mb-6">Your ₹49–₹99 booking token is deducted in full from the final bill, and your 30-day service warranty activates as soon as the final bill is logged on Cyclarix.</p>
+                    </div>
+                    <div className="border-t border-slate-100 pt-4 flex justify-between items-center text-[10px] font-black uppercase text-emerald-700">
+                      <span>Warranty Protected</span>
+                      <span>30 Days</span>
+                    </div>
+                  </div>
+
+                  <div className="bg-white p-8 rounded-3xl border border-slate-200 shadow-sm flex flex-col justify-between h-full">
+                    <div>
+                      <div className="w-10 h-10 bg-blue-50 text-blue-900 rounded-xl flex items-center justify-center mb-4">
+                        <i className="fa-solid fa-bolt"></i>
+                      </div>
+                      <h4 className="font-black text-slate-900 text-sm uppercase tracking-tight mb-2">60-Minute Ranchi Dispatch</h4>
+                      <p className="text-slate-600 font-medium text-xs leading-relaxed mb-6">Verified AC, fridge, RO, washing machine, TV, microwave, and electrical technicians dispatched directly across Lalpur, Bariatu, Morabadi, Kanke Road, and Doranda.</p>
+                    </div>
+                    <div className="border-t border-slate-100 pt-4 flex justify-between items-center text-[10px] font-black uppercase text-blue-900">
+                      <span>Ranchi Coverage</span>
+                      <span>9+ Zones</span>
+                    </div>
+                  </div>
                 </div>
               </div>
             </section>

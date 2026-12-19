@@ -59,6 +59,9 @@ export interface Booking {
   review?: string;
   createdAt: string;
   notes?: string;
+  techToken?: string;
+  razorpayOrderId?: string;
+  razorpayPaymentId?: string;
 }
 
 

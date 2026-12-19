@@ -1,22 +1,39 @@
 import React, { useState, useEffect } from 'react';
 import { Booking, EWastePickup } from '../types';
-import { updateBooking, updateEWastePickup } from '../services/firebase';
+import { updateBooking, updateEWastePickup, fetchBookingById } from '../services/firebase';
 import { getBookingTokenAmount, getBookingFinalTotal, calculateSettlement } from '../utils/pricing';
 
 interface TechUpdatePageProps {
   bookingId: string;
+  techToken?: string;
   bookings: Booking[];
   ewastePickups?: EWastePickup[];
 }
 
-export default function TechUpdatePage({ bookingId, bookings, ewastePickups = [] }: TechUpdatePageProps) {
+export default function TechUpdatePage({ bookingId, techToken, bookings, ewastePickups = [] }: TechUpdatePageProps) {
   const [loading, setLoading] = useState(false);
+  const [fetchingJob, setFetchingJob] = useState(false);
+  const [remoteBooking, setRemoteBooking] = useState<Booking | null>(null);
   const [success, setSuccess] = useState(false);
   const [billSavedMsg, setBillSavedMsg] = useState('');
   
   const isEWaste = bookingId.toUpperCase().startsWith('EW');
-  const booking = isEWaste ? null : bookings.find(b => b.id.toLowerCase() === bookingId.toLowerCase());
+  const localBooking = isEWaste ? null : bookings.find(b => b.id.toLowerCase() === bookingId.toLowerCase());
+  const booking = localBooking || remoteBooking;
   const ewaste = isEWaste ? ewastePickups.find(e => e.id.toLowerCase() === bookingId.toLowerCase()) : null;
+
+  useEffect(() => {
+    if (isEWaste || localBooking) return;
+    let active = true;
+    setFetchingJob(true);
+    fetchBookingById(bookingId, techToken).then((found) => {
+      if (active) {
+        setRemoteBooking(found);
+        setFetchingJob(false);
+      }
+    });
+    return () => { active = false; };
+  }, [bookingId, techToken, isEWaste, Boolean(localBooking)]);
 
   const job: any = isEWaste ? ewaste : booking;
 
@@ -48,7 +65,7 @@ export default function TechUpdatePage({ bookingId, bookings, ewastePickups = []
         laborAmount: settlement.laborAmount,
         partsCost: settlement.partsCost,
         warrantyActivated: true,
-      });
+      }, techToken);
       setBillSavedMsg('Final bill logged & 30-day warranty activated.');
     } catch (e) {
       alert('Failed to save final bill. Please try again.');
@@ -63,7 +80,7 @@ export default function TechUpdatePage({ bookingId, bookings, ewastePickups = []
       if (isEWaste) {
         await updateEWastePickup(job.id, { status: 'Completed' });
       } else {
-        await updateBooking(job.id, { status: 'Completed' });
+        await updateBooking(job.id, { status: 'Completed' }, techToken);
       }
       setSuccess(true);
     } catch (e) {
@@ -85,7 +102,7 @@ export default function TechUpdatePage({ bookingId, bookings, ewastePickups = []
         paymentMethod: 'Cash',
         paymentStatus: 'Paid',
         warrantyActivated: true,
-      });
+      }, techToken);
     } catch (e) {
       alert("Failed to update payment status. Please try again.");
     }
@@ -107,13 +124,37 @@ export default function TechUpdatePage({ bookingId, bookings, ewastePickups = []
     setLoading(false);
   };
 
+  if (fetchingJob && !job) {
+    return (
+      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
+        <div className="bg-white p-8 rounded-3xl shadow-xl text-center max-w-sm w-full">
+          <i className="fa-solid fa-circle-notch fa-spin text-3xl text-blue-900 mb-4"></i>
+          <h2 className="text-lg font-black text-slate-900 mb-1">Loading Dispatch Ticket</h2>
+          <p className="text-xs text-slate-500">Fetching job details securely...</p>
+        </div>
+      </div>
+    );
+  }
+
   if (!job) {
     return (
       <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
         <div className="bg-white p-8 rounded-3xl shadow-xl text-center max-w-sm w-full">
           <i className="fa-solid fa-circle-exclamation text-4xl text-red-500 mb-4"></i>
           <h2 className="text-xl font-black text-slate-900 mb-2">Job Not Found</h2>
-          <p className="text-sm text-slate-500">The ID in the link is invalid or loading.</p>
+          <p className="text-sm text-slate-500">The ID in the link is invalid or expired.</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (!isEWaste && booking?.techToken && booking.techToken !== techToken) {
+    return (
+      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
+        <div className="bg-white p-8 rounded-3xl shadow-xl text-center max-w-sm w-full">
+          <i className="fa-solid fa-shield-halved text-4xl text-amber-500 mb-4"></i>
+          <h2 className="text-xl font-black text-slate-900 mb-2">Unauthorized Dispatch Link</h2>
+          <p className="text-sm text-slate-500">Please open the full WhatsApp dispatch link sent by Cyclarix.</p>
         </div>
       </div>
     );

@@ -47,12 +47,7 @@ export default function AdminPanel({ onClose }: { onClose: () => void }) {
 
   const handleLogin = (e: React.FormEvent) => {
     e.preventDefault();
-    if (password === 'cyclarix-admin') {
-      setIsLoggedIn(true);
-      setError('');
-    } else {
-      setError('Invalid Access Password');
-    }
+    setError('Admin access requires server authentication and is currently disabled.');
   };
 
   const saveStock = (newItems: StockItem[]) => {

@@ -1,12 +1,25 @@
 import React, { useState, useEffect } from 'react';
 import { Booking } from '../types.ts';
 import { loadRazorpayScript } from '../services/razorpay.ts';
+import { fetchBookingById, fetchBookingsByPhone } from '../services/firebase.ts';
 import {
   SERVICES_CATALOG,
   getBookingTokenAmount,
   getBookingFinalTotal,
   buildWhatsAppDispatchLink,
 } from '../utils/pricing.ts';
+
+const getTodayDateInput = () => {
+  const now = new Date();
+  const offset = now.getTimezoneOffset();
+  return new Date(now.getTime() - offset * 60000).toISOString().split('T')[0];
+};
+
+const createTechToken = () => {
+  const bytes = new Uint8Array(8);
+  window.crypto.getRandomValues(bytes);
+  return Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
+};
 
 const maskName = (name: string) => {
   if (!name) return '';
@@ -40,7 +53,7 @@ const maskAddress = (address: string) => {
 
 
 interface BookingPageProps {
-  onAddBooking: (booking: Booking) => void;
+  onAddBooking: (booking: Booking) => Promise<Booking>;
   bookings: Booking[];
   onCompletePayment: (bookingId: string) => void;
   onTokenPaymentSuccess?: (bookingId: string, tokenAmount: number) => void;
@@ -66,11 +79,13 @@ export default function BookingPage({
       if (match) setSelectedService(match);
     }
   }, [preselectedService]);
+  const todayDate = getTodayDateInput();
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
   const [address, setAddress] = useState('');
-  const [dateSlot, setDateSlot] = useState('');
+  const [dateSlot, setDateSlot] = useState(todayDate);
   const [timeSlot, setTimeSlot] = useState('09:00 AM - 11:00 AM');
+  const [lookupLoading, setLookupLoading] = useState(false);
   
   const [activeTrackingId, setActiveTrackingId] = useState<string | null>(() => {
     return localStorage.getItem('cyclarix_active_booking_id');
@@ -100,9 +115,12 @@ export default function BookingPage({
     localStorage.setItem('cyclarix_phone_registry', JSON.stringify(registry));
   };
 
-  // Look up phone across live bookings first, then localStorage registry
-  const lookupByPhone = (phoneNum: string): string | null => {
+  // Look up phone across server API / live bookings first, then localStorage registry
+  const lookupByPhone = async (phoneNum: string): Promise<string | null> => {
     const normalized = phoneNum.replace(/\D/g, '').slice(-10);
+    const remoteMatches = await fetchBookingsByPhone(normalized);
+    if (remoteMatches.length > 0) return remoteMatches[0].id;
+
     const matchedFromBookings = bookings.find(
       b => b.customerPhone.replace(/\D/g, '').slice(-10) === normalized
     );
@@ -119,10 +137,14 @@ export default function BookingPage({
     return null;
   };
 
-  const handleStartBooking = (e: React.FormEvent) => {
+  const handleStartBooking = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name || !phone || !address || !dateSlot) {
       alert('Please fill all details.');
+      return;
+    }
+    if (dateSlot < todayDate) {
+      alert('Please choose today or a future service date.');
       return;
     }
     if (phone.length !== 10 || !/^[6-9]/.test(phone)) {
@@ -141,14 +163,15 @@ export default function BookingPage({
       paymentStatus: 'Pending',
       price: selectedService.basePrice,
       tokenAmount: selectedService.tokenAmount,
+      techToken: createTechToken(),
       createdAt: new Date().toLocaleDateString('en-IN')
     };
 
-    onAddBooking(newBooking);
-    setActiveTrackingId(newBooking.id);
-    localStorage.setItem('cyclarix_active_booking_id', newBooking.id);
-    sessionStorage.setItem(`cyclarix_newly_booked_${newBooking.id}`, 'true');
-    saveToPhoneRegistry(phone, newBooking.id);
+    const savedBooking = await onAddBooking(newBooking);
+    setActiveTrackingId(savedBooking.id);
+    localStorage.setItem('cyclarix_active_booking_id', savedBooking.id);
+    sessionStorage.setItem(`cyclarix_newly_booked_${savedBooking.id}`, 'true');
+    saveToPhoneRegistry(phone, savedBooking.id);
 
     // Scroll to tracking dashboard
     setTimeout(() => {
@@ -159,7 +182,7 @@ export default function BookingPage({
     setName('');
     setPhone('');
     setAddress('');
-    setDateSlot('');
+    setDateSlot(todayDate);
   };
 
   const isNewlyBooked = activeBooking ? sessionStorage.getItem(`cyclarix_newly_booked_${activeBooking.id}`) === 'true' : false;
@@ -169,48 +192,111 @@ export default function BookingPage({
     ? Math.max(0, activeFinalTotal - (activeBooking.tokenPaid ? activeTokenAmount : 0))
     : 0;
 
-  const handleRazorpayPayment = async () => {
+  const startVerifiedRazorpayCheckout = async (paymentType: 'token' | 'remaining', amountInr: number) => {
     if (!activeBooking) return;
-    const tokenAmt = getBookingTokenAmount(activeBooking);
 
-    // Direct sandbox mode bypass if no valid key
     const rzpKey = import.meta.env.VITE_RAZORPAY_KEY_ID;
     if (!rzpKey || rzpKey === 'rzp_test_dummykey123456') {
-      setSandboxPaymentType('token');
+      if (import.meta.env.DEV) {
+        setSandboxPaymentType(paymentType);
+      } else {
+        alert('Online payment is temporarily unavailable. Please confirm your booking via WhatsApp (+91 83404 83779).');
+      }
       return;
     }
 
-    const res = await loadRazorpayScript();
+    let orderData: { orderId?: string; amount?: number; currency?: string; keyId?: string } | null = null;
+    try {
+      const orderRes = await fetch('/api/create-order', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          bookingId: activeBooking.id,
+          paymentType,
+          amountInr,
+        }),
+      });
+      if (orderRes.ok) {
+        orderData = await orderRes.json();
+      } else if (orderRes.status === 503 && import.meta.env.DEV) {
+        setSandboxPaymentType(paymentType);
+        return;
+      } else if (orderRes.status !== 503) {
+        alert('Could not initiate secure payment order. Please try again.');
+        return;
+      }
+    } catch {
+      if (import.meta.env.DEV) {
+        setSandboxPaymentType(paymentType);
+        return;
+      }
+    }
 
+    const res = await loadRazorpayScript();
     if (!res) {
       alert('Razorpay SDK failed to load. Are you online?');
       return;
     }
 
-    const options = {
-      key: import.meta.env.VITE_RAZORPAY_KEY_ID || 'rzp_test_dummykey123456', 
-      amount: (tokenAmt * 100).toString(), 
-      currency: "INR",
-      name: "Cyclarix Services",
-      description: `₹${tokenAmt} Booking Token (Adjusted in Final Bill)`,
-      handler: function () {
-        if (onTokenPaymentSuccess) {
-          onTokenPaymentSuccess(activeBooking.id, tokenAmt);
+    const options: Record<string, any> = {
+      key: orderData?.keyId || rzpKey,
+      amount: orderData?.amount ? String(orderData.amount) : (amountInr * 100).toString(),
+      currency: orderData?.currency || 'INR',
+      name: 'Cyclarix Services',
+      description:
+        paymentType === 'token'
+          ? `₹${amountInr} Booking Token (Adjusted in Final Bill)`
+          : 'Remaining Service Fee (Activates 30-Day Warranty)',
+      handler: async function (response: any) {
+        if (orderData?.orderId && response?.razorpay_signature) {
+          const verifyRes = await fetch('/api/verify-payment', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              bookingId: activeBooking.id,
+              paymentType,
+              razorpay_order_id: response.razorpay_order_id,
+              razorpay_payment_id: response.razorpay_payment_id,
+              razorpay_signature: response.razorpay_signature,
+            }),
+          });
+          if (!verifyRes.ok) {
+            alert('Payment signature verification failed. Please contact support with your payment ID.');
+            return;
+          }
         }
-        alert(`Payment successful! ₹${tokenAmt} booking token paid.`);
-        window.open(buildWhatsAppDispatchLink({ ...activeBooking, tokenPaid: true, tokenAmount: tokenAmt }), '_blank');
+
+        if (paymentType === 'token') {
+          if (onTokenPaymentSuccess) {
+            onTokenPaymentSuccess(activeBooking.id, amountInr);
+          }
+          alert(`Payment successful! ₹${amountInr} booking token paid.`);
+          window.open(buildWhatsAppDispatchLink({ ...activeBooking, tokenPaid: true, tokenAmount: amountInr }), '_blank');
+        } else {
+          onCompletePayment(activeBooking.id);
+          alert('Payment successful! Bill is fully paid and 30-day warranty is active.');
+        }
       },
       prefill: {
         name: activeBooking.customerName,
         contact: activeBooking.customerPhone,
       },
       theme: {
-        color: "#1e3a8a",
+        color: paymentType === 'token' ? '#1e3a8a' : '#059669',
       },
     };
 
+    if (orderData?.orderId) {
+      options.order_id = orderData.orderId;
+    }
+
     const paymentObject = new (window as any).Razorpay(options);
     paymentObject.open();
+  };
+
+  const handleRazorpayPayment = async () => {
+    if (!activeBooking) return;
+    await startVerifiedRazorpayCheckout('token', getBookingTokenAmount(activeBooking));
   };
 
   const handleRemainingPayment = async () => {
@@ -225,41 +311,7 @@ export default function BookingPage({
       return;
     }
 
-    // Direct sandbox mode bypass if no valid key
-    const rzpKey = import.meta.env.VITE_RAZORPAY_KEY_ID;
-    if (!rzpKey || rzpKey === 'rzp_test_dummykey123456') {
-      setSandboxPaymentType('remaining');
-      return;
-    }
-
-    const res = await loadRazorpayScript();
-
-    if (!res) {
-      alert('Razorpay SDK failed to load. Are you online?');
-      return;
-    }
-
-    const options = {
-      key: import.meta.env.VITE_RAZORPAY_KEY_ID || 'rzp_test_dummykey123456', 
-      amount: (remainingAmount * 100).toString(), 
-      currency: "INR",
-      name: "Cyclarix Services",
-      description: "Remaining Service Fee (Activates 30-Day Warranty)",
-      handler: function () {
-        onCompletePayment(activeBooking.id);
-        alert('Payment successful! Bill is fully paid and 30-day warranty is active.');
-      },
-      prefill: {
-        name: activeBooking.customerName,
-        contact: activeBooking.customerPhone,
-      },
-      theme: {
-        color: "#059669", // emerald-600
-      },
-    };
-
-    const paymentObject = new (window as any).Razorpay(options);
-    paymentObject.open();
+    await startVerifiedRazorpayCheckout('remaining', remainingAmount);
   };
 
   return (
@@ -378,6 +430,7 @@ export default function BookingPage({
                     <input 
                       required 
                       type="date" 
+                      min={todayDate}
                       value={dateSlot} 
                       onChange={e => setDateSlot(e.target.value)} 
                       className="w-full px-4 py-3 bg-slate-50 border-2 border-slate-100 rounded-xl focus:border-blue-900 outline-none transition-all font-bold text-xs cursor-pointer" 
@@ -649,7 +702,7 @@ export default function BookingPage({
 
                 {/* Phone Login Form */}
                 <div className="p-8">
-                  <form onSubmit={(e) => {
+                  <form onSubmit={async (e) => {
                     e.preventDefault();
                     setLoginError('');
                     const cleaned = loginPhone.trim();
@@ -657,7 +710,9 @@ export default function BookingPage({
                       setLoginError('Please enter a valid 10-digit Indian mobile number.');
                       return;
                     }
-                    const foundId = lookupByPhone(cleaned);
+                    setLookupLoading(true);
+                    const foundId = await lookupByPhone(cleaned);
+                    setLookupLoading(false);
                     if (foundId) {
                       setActiveTrackingId(foundId);
                       localStorage.setItem('cyclarix_active_booking_id', foundId);
@@ -692,20 +747,22 @@ export default function BookingPage({
                     )}
                     <button
                       type="submit"
-                      className="w-full bg-gradient-to-r from-blue-900 to-blue-800 text-white py-4 rounded-2xl font-black uppercase text-xs tracking-widest hover:from-blue-800 hover:to-blue-700 hover:-translate-y-0.5 transition-all duration-300 shadow-lg shadow-blue-900/20 active:scale-95 cursor-pointer flex items-center justify-center gap-3"
+                      disabled={lookupLoading}
+                      className="w-full bg-gradient-to-r from-blue-900 to-blue-800 text-white py-4 rounded-2xl font-black uppercase text-xs tracking-widest hover:from-blue-800 hover:to-blue-700 hover:-translate-y-0.5 transition-all duration-300 shadow-lg shadow-blue-900/20 active:scale-95 cursor-pointer flex items-center justify-center gap-3 disabled:opacity-60"
                     >
                       <i className="fa-solid fa-right-to-bracket"></i>
-                      View My Bookings
+                      {lookupLoading ? 'Searching...' : 'View My Bookings'}
                     </button>
                   </form>
 
                   <div className="mt-6 pt-6 border-t border-slate-100">
                     <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-3 text-center">Have a Booking ID?</p>
-                    <form onSubmit={(e) => {
+                    <form onSubmit={async (e) => {
                       e.preventDefault();
                       const searchId = (e.currentTarget.elements.namedItem('searchBookingId') as HTMLInputElement).value.trim();
                       if (searchId) {
-                        const found = bookings.find(b => b.id.toLowerCase() === searchId.toLowerCase());
+                        const foundLocal = bookings.find(b => b.id.toLowerCase() === searchId.toLowerCase());
+                        const found = foundLocal || await fetchBookingById(searchId);
                         if (found) {
                           setActiveTrackingId(found.id);
                           localStorage.setItem('cyclarix_active_booking_id', found.id);

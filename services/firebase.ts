@@ -50,34 +50,7 @@ if (isFirebaseConfigValid) {
 }
 
 
-const initialBookings: Booking[] = [
-  {
-    id: 'BK001',
-    customerName: 'Amit Kumar',
-    customerPhone: '+91 94311 09876',
-    address: 'Harmu Housing Colony, Ranchi',
-    serviceType: 'AC Repair & Service',
-    timeSlot: '2026-05-20 • 02:00 PM - 04:00 PM',
-    status: 'Pending',
-    paymentStatus: 'Pending',
-    price: 499,
-    createdAt: '2026-05-20'
-  },
-  {
-    id: 'BK002',
-    customerName: 'Priya Oraon',
-    customerPhone: '+91 99999 99999',
-    address: 'Kanke Road, Ranchi',
-    serviceType: 'RO Repair & Service',
-    timeSlot: '2026-05-19 • 10:00 AM - 12:00 PM',
-    status: 'Completed',
-    paymentStatus: 'Paid',
-    price: 349,
-    rating: 5,
-    review: 'Excellent filtration check and quick TDS adjustment in 30 minutes!',
-    createdAt: '2026-05-19'
-  }
-];
+const initialBookings: Booking[] = [];
 
 const initialEWaste: EWastePickup[] = [
   {
@@ -185,10 +158,7 @@ export async function seedDatabaseIfEmpty() {
   }
 }
 
-// Automatically seed when live Firestore is connected
-if (db) {
-  seedDatabaseIfEmpty();
-}
+// Seeding is opt-in only to avoid permission-denied errors on public page loads.
 
 // ----------------------------------------------------
 // 4. Core Synchronized Adapter Operations (CRUD / Real-time)
@@ -263,31 +233,119 @@ export function subscribeToEWaste(onUpdate: (pickups: EWastePickup[]) => void): 
 }
 
 /**
- * Create a new service booking document
+ * Fetch a single booking from the server API (falls back to local/sandbox list).
  */
-export async function addBooking(booking: Booking): Promise<void> {
-  saveLocalFallbackBooking(booking);
-  if (!sandboxBookings.some(b => b.id === booking.id)) {
-    sandboxBookings.unshift(booking);
+export async function fetchBookingById(bookingId: string, techToken?: string): Promise<Booking | null> {
+  try {
+    const queryStr = new URLSearchParams({ id: bookingId });
+    if (techToken) queryStr.set('token', techToken);
+    const res = await fetch(`/api/bookings?${queryStr.toString()}`);
+    if (res.ok) {
+      const data = await res.json();
+      if (data?.booking) {
+        saveLocalFallbackBooking(data.booking);
+        const exists = sandboxBookings.some(b => b.id === data.booking.id);
+        sandboxBookings = exists
+          ? sandboxBookings.map(b => (b.id === data.booking.id ? { ...b, ...data.booking } : b))
+          : [data.booking, ...sandboxBookings];
+        triggerBookingListeners();
+        return data.booking as Booking;
+      }
+    }
+  } catch {
+    // Fall back to local/Firestore cache
+  }
+  return sandboxBookings.find(b => b.id.toLowerCase() === bookingId.toLowerCase()) || null;
+}
+
+/**
+ * Fetch bookings for a 10-digit phone number from the server API (falls back to local cache).
+ */
+export async function fetchBookingsByPhone(phone10: string): Promise<Booking[]> {
+  const normalized = phone10.replace(/\D/g, '').slice(-10);
+  try {
+    const res = await fetch(`/api/bookings?phone=${encodeURIComponent(normalized)}`);
+    if (res.ok) {
+      const data = await res.json();
+      if (Array.isArray(data?.bookings)) {
+        data.bookings.forEach((b: Booking) => saveLocalFallbackBooking(b));
+        return data.bookings as Booking[];
+      }
+    }
+  } catch {
+    // Fall back to local/Firestore cache
+  }
+  return sandboxBookings.filter(
+    b => b.customerPhone.replace(/\D/g, '').slice(-10) === normalized
+  );
+}
+
+/**
+ * Create a new service booking document (server API first, then Firestore SDK / local fallback).
+ */
+export async function addBooking(booking: Booking): Promise<Booking> {
+  let savedBooking = booking;
+
+  try {
+    const res = await fetch('/api/bookings', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(booking),
+    });
+    if (res.ok) {
+      const data = await res.json();
+      if (data?.booking) {
+        savedBooking = data.booking as Booking;
+      }
+      saveLocalFallbackBooking(savedBooking);
+      if (!sandboxBookings.some(b => b.id === savedBooking.id)) {
+        sandboxBookings.unshift(savedBooking);
+      }
+      triggerBookingListeners();
+      return savedBooking;
+    }
+  } catch {
+    // Continue to Firestore SDK / local fallback
+  }
+
+  saveLocalFallbackBooking(savedBooking);
+  if (!sandboxBookings.some(b => b.id === savedBooking.id)) {
+    sandboxBookings.unshift(savedBooking);
   }
   triggerBookingListeners();
 
   if (db) {
     try {
-      await setDoc(doc(db, 'cyclarix_bookings', booking.id), booking);
+      await setDoc(doc(db, 'cyclarix_bookings', savedBooking.id), savedBooking);
     } catch (error) {
       console.warn("Firebase write failed, kept in local storage:", error);
     }
   }
+  return savedBooking;
 }
 
 /**
- * Update an existing booking ticket (status, review, payments, technician assignments)
+ * Update an existing booking ticket (server API first, then Firestore SDK / local fallback).
  */
-export async function updateBooking(bookingId: string, updates: Partial<Booking>): Promise<void> {
+export async function updateBooking(
+  bookingId: string,
+  updates: Partial<Booking>,
+  techToken?: string
+): Promise<void> {
   updateLocalFallbackBooking(bookingId, updates);
   sandboxBookings = sandboxBookings.map(b => b.id === bookingId ? { ...b, ...updates } : b);
   triggerBookingListeners();
+
+  try {
+    const res = await fetch('/api/bookings', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: bookingId, techToken, updates }),
+    });
+    if (res.ok) return;
+  } catch {
+    // Continue to Firestore SDK fallback
+  }
 
   if (db) {
     try {

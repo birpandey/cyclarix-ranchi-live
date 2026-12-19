@@ -9,16 +9,26 @@ export default function ContactAbout() {
     message: ''
   });
   const [submitted, setSubmitted] = useState(false);
+  const [lastWaUrl, setLastWaUrl] = useState('');
+  const [phoneError, setPhoneError] = useState('');
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    const waText = `Hi Cyclarix Ranchi! Website Contact Inquiry:\n\n👤 Name: ${formData.name}\n📞 Phone: ${formData.phone}\n📧 Email: ${formData.email || 'Not provided'}\n📌 Subject: ${formData.subject}\n💬 Message: ${formData.message}`;
-    window.open(`https://wa.me/918340483779?text=${encodeURIComponent(waText)}`, '_blank');
+    const cleanPhone = formData.phone.replace(/\D/g, '').slice(-10);
+    if (!/^[6-9]\d{9}$/.test(cleanPhone)) {
+      setPhoneError('Please enter a valid 10-digit Indian mobile number.');
+      return;
+    }
+    setPhoneError('');
+    const waText = `Hi Cyclarix Ranchi! Website Contact Inquiry:\n\n👤 Name: ${formData.name}\n📞 Phone: +91${cleanPhone}\n📧 Email: ${formData.email || 'Not provided'}\n📌 Subject: ${formData.subject}\n💬 Message: ${formData.message}`;
+    const waUrl = `https://wa.me/918340483779?text=${encodeURIComponent(waText)}`;
+    setLastWaUrl(waUrl);
+    window.open(waUrl, '_blank');
     setSubmitted(true);
     setTimeout(() => {
       setSubmitted(false);
       setFormData({ name: '', email: '', phone: '', subject: 'General Inquiry', message: '' });
-    }, 4000);
+    }, 6000);
   };
 
   return (
@@ -130,8 +140,13 @@ export default function ContactAbout() {
                 <div className="w-16 h-16 bg-emerald-600 text-white rounded-full flex items-center justify-center text-3xl mx-auto mb-4 shadow-lg shadow-emerald-600/20">
                   <i className="fa-solid fa-check"></i>
                 </div>
-                <h4 className="text-xl font-bold uppercase tracking-tight mb-2">Message Sent Successfully!</h4>
-                <p className="text-sm font-semibold max-w-md mx-auto text-emerald-700">Thank you for contacting Cyclarix. Our service representative will call or message you shortly on your provided contact details.</p>
+                <h4 className="text-xl font-bold uppercase tracking-tight mb-2">Ready to Send on WhatsApp!</h4>
+                <p className="text-sm font-semibold max-w-md mx-auto text-emerald-700 mb-4">If WhatsApp did not open automatically, click below to send your inquiry directly to +91 83404 83779.</p>
+                {lastWaUrl && (
+                  <a href={lastWaUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white px-6 py-3 rounded-xl font-black uppercase text-xs tracking-widest">
+                    <i className="fa-brands fa-whatsapp text-base"></i> Open WhatsApp Chat
+                  </a>
+                )}
               </div>
             ) : (
               <form onSubmit={handleSubmit} className="space-y-6">
@@ -153,10 +168,14 @@ export default function ContactAbout() {
                       required 
                       type="tel" 
                       value={formData.phone}
-                      onChange={e => setFormData({ ...formData, phone: e.target.value })}
-                      placeholder="e.g. +91 9876543210"
+                      onChange={e => {
+                        setPhoneError('');
+                        setFormData({ ...formData, phone: e.target.value });
+                      }}
+                      placeholder="e.g. 9876543210"
                       className="w-full px-5 py-4 bg-slate-50 border-2 border-slate-100 rounded-xl focus:border-blue-900 outline-none transition-all font-bold text-slate-800 text-sm"
                     />
+                    {phoneError && <p className="text-[10px] font-bold text-red-500 mt-1">{phoneError}</p>}
                   </div>
                 </div>
 
