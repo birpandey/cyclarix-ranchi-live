@@ -12,6 +12,8 @@ export default function ContactAbout() {
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    const waText = `Hi Cyclarix Ranchi! Website Contact Inquiry:\n\n👤 Name: ${formData.name}\n📞 Phone: ${formData.phone}\n📧 Email: ${formData.email || 'Not provided'}\n📌 Subject: ${formData.subject}\n💬 Message: ${formData.message}`;
+    window.open(`https://wa.me/918340483779?text=${encodeURIComponent(waText)}`, '_blank');
     setSubmitted(true);
     setTimeout(() => {
       setSubmitted(false);
@@ -103,9 +105,7 @@ export default function ContactAbout() {
               <div className="pt-8 border-t border-white/10 mt-8 flex justify-between items-center">
                 <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Connect with us</span>
                 <div className="flex gap-3">
-                  <a href="#" className="w-10 h-10 bg-white/5 hover:bg-emerald-600 hover:text-white rounded-xl flex items-center justify-center transition-colors border border-white/10 text-slate-400"><i className="fa-brands fa-whatsapp text-lg"></i></a>
-                  <a href="#" className="w-10 h-10 bg-white/5 hover:bg-blue-600 hover:text-white rounded-xl flex items-center justify-center transition-colors border border-white/10 text-slate-400"><i className="fa-brands fa-facebook-f"></i></a>
-                  <a href="#" className="w-10 h-10 bg-white/5 hover:bg-sky-500 hover:text-white rounded-xl flex items-center justify-center transition-colors border border-white/10 text-slate-400"><i className="fa-brands fa-twitter"></i></a>
+                  <a href={`https://wa.me/918340483779?text=${encodeURIComponent("Hi Cyclarix Ranchi, I'd like to book a technician.")}`} target="_blank" rel="noreferrer" className="w-10 h-10 bg-white/5 hover:bg-emerald-600 hover:text-white rounded-xl flex items-center justify-center transition-colors border border-white/10 text-slate-400" aria-label="WhatsApp"><i className="fa-brands fa-whatsapp text-lg"></i></a>
                 </div>
               </div>
             </div>

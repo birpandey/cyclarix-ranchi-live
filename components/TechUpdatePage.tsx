@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Booking, EWastePickup } from '../types';
 import { updateBooking, updateEWastePickup } from '../services/firebase';
+import { getBookingTokenAmount, getBookingFinalTotal, calculateSettlement } from '../utils/pricing';
 
 interface TechUpdatePageProps {
   bookingId: string;
@@ -11,12 +12,49 @@ interface TechUpdatePageProps {
 export default function TechUpdatePage({ bookingId, bookings, ewastePickups = [] }: TechUpdatePageProps) {
   const [loading, setLoading] = useState(false);
   const [success, setSuccess] = useState(false);
+  const [billSavedMsg, setBillSavedMsg] = useState('');
   
   const isEWaste = bookingId.toUpperCase().startsWith('EW');
   const booking = isEWaste ? null : bookings.find(b => b.id.toLowerCase() === bookingId.toLowerCase());
   const ewaste = isEWaste ? ewastePickups.find(e => e.id.toLowerCase() === bookingId.toLowerCase()) : null;
 
   const job: any = isEWaste ? ewaste : booking;
+
+  const [laborInput, setLaborInput] = useState<string>('');
+  const [partsInput, setPartsInput] = useState<string>('');
+
+  useEffect(() => {
+    if (booking) {
+      const currentParts = booking.partsCost ?? 0;
+      const currentTotal = getBookingFinalTotal(booking);
+      const currentLabor = booking.laborAmount ?? Math.max(0, currentTotal - currentParts);
+      setLaborInput(String(currentLabor));
+      setPartsInput(String(currentParts));
+    }
+  }, [booking?.id, booking?.finalPrice, booking?.laborAmount, booking?.partsCost]);
+
+  const parsedLabor = Math.max(0, Number(laborInput) || 0);
+  const parsedParts = Math.max(0, Number(partsInput) || 0);
+  const settlement = booking ? calculateSettlement(booking, parsedLabor, parsedParts) : null;
+  const tokenAmt = booking ? getBookingTokenAmount(booking) : 0;
+
+  const handleSaveFinalBill = async () => {
+    if (!booking || !settlement) return;
+    setLoading(true);
+    setBillSavedMsg('');
+    try {
+      await updateBooking(booking.id, {
+        finalPrice: settlement.totalBill,
+        laborAmount: settlement.laborAmount,
+        partsCost: settlement.partsCost,
+        warrantyActivated: true,
+      });
+      setBillSavedMsg('Final bill logged & 30-day warranty activated.');
+    } catch (e) {
+      alert('Failed to save final bill. Please try again.');
+    }
+    setLoading(false);
+  };
 
   const handleMarkCompleted = async () => {
     if (!job) return;
@@ -35,12 +73,19 @@ export default function TechUpdatePage({ bookingId, bookings, ewastePickups = []
   };
 
   const handleMarkPaidCash = async () => {
-    if (!booking) return;
-    if (!confirm('Are you sure you collected the cash and want to mark this bill as Paid?')) return;
+    if (!booking || !settlement) return;
+    if (!confirm(`Confirm you collected ₹${settlement.remainingCustomerPayable} from the customer and want to mark this bill as Paid?`)) return;
     
     setLoading(true);
     try {
-      await updateBooking(booking.id, { paymentStatus: 'Paid' });
+      await updateBooking(booking.id, {
+        finalPrice: settlement.totalBill,
+        laborAmount: settlement.laborAmount,
+        partsCost: settlement.partsCost,
+        paymentMethod: 'Cash',
+        paymentStatus: 'Paid',
+        warrantyActivated: true,
+      });
     } catch (e) {
       alert("Failed to update payment status. Please try again.");
     }
@@ -159,22 +204,10 @@ export default function TechUpdatePage({ bookingId, bookings, ewastePickups = []
             </div>
           )}
 
-          {!isEWaste && booking && (
-            <div className="bg-slate-50 p-4 rounded-2xl border-2 border-emerald-100">
-              <span className="text-[9px] font-bold text-slate-400 uppercase block mb-2">Billing & Payment</span>
-              <div className="flex justify-between items-center mb-2">
-                <span className="text-xs font-bold text-slate-600">Total Price:</span>
-                <span className="text-sm font-black text-slate-900">₹{booking.price}</span>
-              </div>
-              {booking.tokenPaid && (
-                <div className="flex justify-between items-center mb-2 text-emerald-600">
-                  <span className="text-xs font-bold">Token Paid:</span>
-                  <span className="text-sm font-black">-₹99</span>
-                </div>
-              )}
-              
-              <div className="flex justify-between items-center pt-2 border-t border-slate-200">
-                <span className="text-xs font-black uppercase text-slate-800">Status:</span>
+          {!isEWaste && booking && settlement && (
+            <div className="bg-slate-50 p-4 rounded-2xl border-2 border-emerald-100 space-y-4">
+              <div className="flex justify-between items-center">
+                <span className="text-[9px] font-bold text-slate-400 uppercase">Billing & 80:20 Settlement</span>
                 <span className={`text-[10px] font-black px-2 py-1 rounded uppercase tracking-wider ${
                   booking.paymentStatus === 'Paid' ? 'bg-emerald-100 text-emerald-700' : 'bg-red-100 text-red-700'
                 }`}>
@@ -182,13 +215,83 @@ export default function TechUpdatePage({ bookingId, bookings, ewastePickups = []
                 </span>
               </div>
 
+              {/* Log Labor & Spare Parts */}
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="text-[9px] font-black text-slate-500 uppercase block mb-1">Labor / Service (₹)</label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={laborInput}
+                    onChange={(e) => setLaborInput(e.target.value)}
+                    disabled={booking.paymentStatus === 'Paid'}
+                    className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-black text-slate-900 outline-none focus:border-blue-600 disabled:opacity-60"
+                  />
+                </div>
+                <div>
+                  <label className="text-[9px] font-black text-slate-500 uppercase block mb-1">Spare Parts (₹)</label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={partsInput}
+                    onChange={(e) => setPartsInput(e.target.value)}
+                    disabled={booking.paymentStatus === 'Paid'}
+                    className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-black text-slate-900 outline-none focus:border-blue-600 disabled:opacity-60"
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-1.5 pt-2 border-t border-slate-200 text-xs">
+                <div className="flex justify-between items-center">
+                  <span className="font-bold text-slate-600">Total Customer Bill:</span>
+                  <span className="font-black text-slate-900">₹{settlement.totalBill}</span>
+                </div>
+                {booking.tokenPaid && (
+                  <div className="flex justify-between items-center text-emerald-600">
+                    <span className="font-bold">Token Already Paid:</span>
+                    <span className="font-black">-₹{tokenAmt}</span>
+                  </div>
+                )}
+                <div className="flex justify-between items-center">
+                  <span className="font-bold text-slate-600">Tech Share (80% Labor + Parts):</span>
+                  <span className="font-black text-blue-900">₹{settlement.techShare}</span>
+                </div>
+                <div className="flex justify-between items-center">
+                  <span className="font-bold text-slate-600">Cyclarix Cut (20% Labor):</span>
+                  <span className="font-black text-slate-800">₹{settlement.cyclarixShare}</span>
+                </div>
+                <div className="flex justify-between items-center pt-1.5 border-t border-slate-200">
+                  <span className="font-bold text-slate-700">9 PM UPI Net Settlement:</span>
+                  <span className={`font-black ${settlement.netTechToCyclarix > 0 ? 'text-amber-700' : 'text-emerald-700'}`}>
+                    {settlement.netTechToCyclarix > 0
+                      ? `Tech sends ₹${settlement.netTechToCyclarix}`
+                      : settlement.netTechToCyclarix < 0
+                        ? `Cyclarix sends ₹${Math.abs(settlement.netTechToCyclarix)}`
+                        : 'Even (₹0)'}
+                  </span>
+                </div>
+              </div>
+
               {booking.paymentStatus === 'Pending' && (
-                <div className="mt-4 pt-4 border-t border-emerald-100">
-                  <p className="text-xs font-black text-slate-800 mb-3">To Collect: <span className="text-red-600">₹{booking.tokenPaid ? booking.price - 99 : booking.price}</span></p>
+                <div className="space-y-2.5 pt-2 border-t border-emerald-100">
+                  <button
+                    onClick={handleSaveFinalBill}
+                    disabled={loading}
+                    className="w-full bg-blue-50 hover:bg-blue-100 text-blue-900 disabled:opacity-50 font-black uppercase text-[10px] tracking-widest px-4 py-2.5 rounded-xl transition-all flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    <i className="fa-solid fa-file-invoice"></i>
+                    Log Final Bill & Activate Warranty
+                  </button>
+                  {billSavedMsg && (
+                    <p className="text-[10px] font-bold text-emerald-700 text-center">{billSavedMsg}</p>
+                  )}
+                  <p className="text-xs font-black text-slate-800 pt-1">
+                    Customer To Pay Remaining: <span className="text-red-600">₹{settlement.remainingCustomerPayable}</span>
+                  </p>
                   <button
                     onClick={handleMarkPaidCash}
                     disabled={loading}
-                    className="w-full bg-emerald-100 hover:bg-emerald-200 text-emerald-800 disabled:opacity-50 font-black uppercase text-[10px] tracking-widest px-4 py-3 rounded-xl transition-all active:scale-95 flex items-center justify-center gap-2"
+                    className="w-full bg-emerald-100 hover:bg-emerald-200 text-emerald-800 disabled:opacity-50 font-black uppercase text-[10px] tracking-widest px-4 py-3 rounded-xl transition-all active:scale-95 flex items-center justify-center gap-2 cursor-pointer"
                   >
                     <i className="fa-solid fa-money-bill-wave"></i>
                     Collect Cash & Mark Paid

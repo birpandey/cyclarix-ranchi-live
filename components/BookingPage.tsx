@@ -1,6 +1,12 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Booking } from '../types.ts';
 import { loadRazorpayScript } from '../services/razorpay.ts';
+import {
+  SERVICES_CATALOG,
+  getBookingTokenAmount,
+  getBookingFinalTotal,
+  buildWhatsAppDispatchLink,
+} from '../utils/pricing.ts';
 
 const maskName = (name: string) => {
   if (!name) return '';
@@ -37,23 +43,29 @@ interface BookingPageProps {
   onAddBooking: (booking: Booking) => void;
   bookings: Booking[];
   onCompletePayment: (bookingId: string) => void;
-  onTokenPaymentSuccess?: (bookingId: string) => void;
+  onTokenPaymentSuccess?: (bookingId: string, tokenAmount: number) => void;
   onSubmitReview: (bookingId: string, rating: number, review: string) => void;
+  preselectedService?: string | null;
 }
 
-const SERVICES_CATALOG = [
-  { name: 'AC Inspection & Repair in Ranchi', basePrice: 499, icon: 'fa-snowflake', desc: 'Professional AC repair, gas filling, cooling issue diagnosis, and doorstep AC servicing by verified technicians in Ranchi.' },
-  { name: 'Refrigerator Inspection & Repair', basePrice: 299, icon: 'fa-snowflake', desc: 'Fast refrigerator repair services for cooling issues, gas leakage, compressor faults, and electrical problems.' },
-  { name: 'Washing Machine Inspection & Repair', basePrice: 399, icon: 'fa-soap', desc: 'Doorstep washing machine repair services for semi-automatic and fully automatic machines.' },
-  { name: 'RO Service & Inspection', basePrice: 349, icon: 'fa-filter', desc: 'Affordable RO installation, filter replacement, and water purifier repair services.' },
-  { name: 'TV Inspection & Repair', basePrice: 399, icon: 'fa-tv', desc: 'LED/Smart TV screen issues, motherboard repair, sound fixes' },
-  { name: 'Electrician Services', basePrice: 199, icon: 'fa-bolt', desc: 'Trusted electrician services for homes, offices, wiring, fan repair, switchboards, and appliance installation.' },
-  { name: 'Microwave Inspection & Repair', basePrice: 249, icon: 'fa-microchip', desc: 'Heating fail diagnostics, turntable motor repair, touch pad fixes' },
-  { name: 'Appliance Installation', basePrice: 449, icon: 'fa-screwdriver-wrench', desc: 'Secure wall mounting, plumbing alignment, electrical check' }
-];
+export default function BookingPage({
+  onAddBooking,
+  bookings,
+  onCompletePayment,
+  onTokenPaymentSuccess,
+  onSubmitReview,
+  preselectedService,
+}: BookingPageProps) {
+  const [selectedService, setSelectedService] = useState(
+    () => SERVICES_CATALOG.find(s => s.name === preselectedService) || SERVICES_CATALOG[0]
+  );
 
-export default function BookingPage({ onAddBooking, bookings, onCompletePayment, onTokenPaymentSuccess, onSubmitReview }: BookingPageProps) {
-  const [selectedService, setSelectedService] = useState(SERVICES_CATALOG[0]);
+  useEffect(() => {
+    if (preselectedService) {
+      const match = SERVICES_CATALOG.find(s => s.name === preselectedService);
+      if (match) setSelectedService(match);
+    }
+  }, [preselectedService]);
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
   const [address, setAddress] = useState('');
@@ -88,12 +100,18 @@ export default function BookingPage({ onAddBooking, bookings, onCompletePayment,
     localStorage.setItem('cyclarix_phone_registry', JSON.stringify(registry));
   };
 
-  // Look up phone in registry → return most recent booking found in DB
+  // Look up phone across live bookings first, then localStorage registry
   const lookupByPhone = (phoneNum: string): string | null => {
+    const normalized = phoneNum.replace(/\D/g, '').slice(-10);
+    const matchedFromBookings = bookings.find(
+      b => b.customerPhone.replace(/\D/g, '').slice(-10) === normalized
+    );
+    if (matchedFromBookings) return matchedFromBookings.id;
+
     const raw = localStorage.getItem('cyclarix_phone_registry');
     if (!raw) return null;
     const registry: Record<string, string[]> = JSON.parse(raw);
-    const ids = registry[phoneNum] || [];
+    const ids = registry[normalized] || [];
     for (const id of ids) {
       const found = bookings.find(b => b.id === id);
       if (found) return found.id;
@@ -122,13 +140,14 @@ export default function BookingPage({ onAddBooking, bookings, onCompletePayment,
       status: 'Pending',
       paymentStatus: 'Pending',
       price: selectedService.basePrice,
+      tokenAmount: selectedService.tokenAmount,
       createdAt: new Date().toLocaleDateString('en-IN')
     };
 
     onAddBooking(newBooking);
     setActiveTrackingId(newBooking.id);
     localStorage.setItem('cyclarix_active_booking_id', newBooking.id);
-    localStorage.setItem(`cyclarix_newly_booked_${newBooking.id}`, 'true');
+    sessionStorage.setItem(`cyclarix_newly_booked_${newBooking.id}`, 'true');
     saveToPhoneRegistry(phone, newBooking.id);
 
     // Scroll to tracking dashboard
@@ -144,9 +163,15 @@ export default function BookingPage({ onAddBooking, bookings, onCompletePayment,
   };
 
   const isNewlyBooked = activeBooking ? sessionStorage.getItem(`cyclarix_newly_booked_${activeBooking.id}`) === 'true' : false;
+  const activeTokenAmount = activeBooking ? getBookingTokenAmount(activeBooking) : selectedService.tokenAmount;
+  const activeFinalTotal = activeBooking ? getBookingFinalTotal(activeBooking) : selectedService.basePrice;
+  const activeRemainingBalance = activeBooking
+    ? Math.max(0, activeFinalTotal - (activeBooking.tokenPaid ? activeTokenAmount : 0))
+    : 0;
 
   const handleRazorpayPayment = async () => {
     if (!activeBooking) return;
+    const tokenAmt = getBookingTokenAmount(activeBooking);
 
     // Direct sandbox mode bypass if no valid key
     const rzpKey = import.meta.env.VITE_RAZORPAY_KEY_ID;
@@ -164,22 +189,16 @@ export default function BookingPage({ onAddBooking, bookings, onCompletePayment,
 
     const options = {
       key: import.meta.env.VITE_RAZORPAY_KEY_ID || 'rzp_test_dummykey123456', 
-      amount: "9900", 
+      amount: (tokenAmt * 100).toString(), 
       currency: "INR",
       name: "Cyclarix Services",
-      description: "Token Money for Service Booking",
-      handler: function (response: any) {
+      description: `₹${tokenAmt} Booking Token (Adjusted in Final Bill)`,
+      handler: function () {
         if (onTokenPaymentSuccess) {
-          onTokenPaymentSuccess(activeBooking.id);
+          onTokenPaymentSuccess(activeBooking.id, tokenAmt);
         }
-        alert('Payment successful! Token money paid.');
-        
-        // Construct pre-filled WhatsApp dispatch text
-        const waMessage = `Hi Cyclarix Ranchi! I have just booked a technician and paid the token money. Here are the details:\n\n📝 Booking ID: ${activeBooking.id}\n👤 Name: ${activeBooking.customerName}\n📞 Phone: ${activeBooking.customerPhone}\n🛠️ Service: ${activeBooking.serviceType}\n📍 Address: ${activeBooking.address}\n📅 Time Slot: ${activeBooking.timeSlot}\n\nPlease dispatch a verified technician to my address within 60 minutes!\n\n🔗 Tech Dispatch Link: https://www.cyclarix.in/?tech_id=${activeBooking.id}`;
-        const waLink = `https://wa.me/918340483779?text=${encodeURIComponent(waMessage)}`;
-        
-        // Auto-redirect to WhatsApp
-        window.open(waLink, '_blank');
+        alert(`Payment successful! ₹${tokenAmt} booking token paid.`);
+        window.open(buildWhatsAppDispatchLink({ ...activeBooking, tokenPaid: true, tokenAmount: tokenAmt }), '_blank');
       },
       prefill: {
         name: activeBooking.customerName,
@@ -196,6 +215,15 @@ export default function BookingPage({ onAddBooking, bookings, onCompletePayment,
 
   const handleRemainingPayment = async () => {
     if (!activeBooking) return;
+    const finalTotal = getBookingFinalTotal(activeBooking);
+    const tokenAmt = getBookingTokenAmount(activeBooking);
+    const remainingAmount = Math.max(0, finalTotal - tokenAmt);
+
+    if (remainingAmount === 0) {
+      onCompletePayment(activeBooking.id);
+      alert('Bill settled! Your 30-day Cyclarix service warranty is active.');
+      return;
+    }
 
     // Direct sandbox mode bypass if no valid key
     const rzpKey = import.meta.env.VITE_RAZORPAY_KEY_ID;
@@ -211,16 +239,15 @@ export default function BookingPage({ onAddBooking, bookings, onCompletePayment,
       return;
     }
 
-    const remainingAmount = activeBooking.price - 99;
     const options = {
       key: import.meta.env.VITE_RAZORPAY_KEY_ID || 'rzp_test_dummykey123456', 
       amount: (remainingAmount * 100).toString(), 
       currency: "INR",
       name: "Cyclarix Services",
-      description: "Remaining Service Fee",
-      handler: function (response: any) {
+      description: "Remaining Service Fee (Activates 30-Day Warranty)",
+      handler: function () {
         onCompletePayment(activeBooking.id);
-        alert('Payment successful! Bill is fully paid.');
+        alert('Payment successful! Bill is fully paid and 30-day warranty is active.');
       },
       prefill: {
         name: activeBooking.customerName,
@@ -262,7 +289,7 @@ export default function BookingPage({ onAddBooking, bookings, onCompletePayment,
                   >
                     {SERVICES_CATALOG.map(srv => (
                       <option key={srv.name} value={srv.name}>
-                        {srv.name} (Starts at ₹{srv.basePrice}) {srv.name.includes('AMC') ? ' - YEARLY PLAN' : ''}
+                        {srv.name} (Starts ₹{srv.basePrice} • ₹{srv.tokenAmount} Token)
                       </option>
                     ))}
                   </select>
@@ -276,7 +303,9 @@ export default function BookingPage({ onAddBooking, bookings, onCompletePayment,
                     <i className={`fa-solid ${selectedService.icon}`}></i>
                   </div>
                   <div>
-                    <h5 className="text-[10px] font-black text-blue-900 uppercase tracking-widest">{selectedService.name.includes('AMC') ? 'Yearly Protection Plan' : 'Service Details'}</h5>
+                    <h5 className="text-[10px] font-black text-blue-900 uppercase tracking-widest">
+                      Starts ₹{selectedService.basePrice} • ₹{selectedService.tokenAmount} Booking Token
+                    </h5>
                     <p className="text-xs text-slate-600 font-semibold mt-1 leading-snug">{selectedService.desc}</p>
                   </div>
                 </div>
@@ -412,13 +441,13 @@ export default function BookingPage({ onAddBooking, bookings, onCompletePayment,
                           <p className="text-[10px] font-black text-blue-600 uppercase tracking-widest mb-2 flex items-center justify-center md:justify-start gap-2">
                             <span className="w-2 h-2 bg-blue-500 rounded-full animate-ping"></span> Action Required
                           </p>
-                          <h4 className="text-xl font-black text-slate-900 leading-snug">Pay Token To Dispatch Tech</h4>
+                          <h4 className="text-xl font-black text-slate-900 leading-snug">Pay ₹{activeTokenAmount} Token To Dispatch Tech</h4>
                           <p className="text-xs text-slate-600 font-semibold leading-relaxed mt-2">
-                            A token amount of ₹99 is required to dispatch the technician. The remaining balance (based on your final repair bill) will be collected after the service.
+                            Pay a small ₹{activeTokenAmount} category token to confirm dispatch. The remaining balance (based on your final bill) is payable after service.
                           </p>
                           <p className="text-[10px] font-black text-blue-800 uppercase tracking-widest mt-3 bg-white/50 inline-flex items-center px-3 py-1.5 rounded-lg border border-blue-200">
                             <i className="fa-solid fa-tag text-blue-600 mr-1.5"></i>
-                            ₹99 Inspection Fee is fully adjusted in final repair bill
+                            ₹{activeTokenAmount} Token adjusted in final bill • 30-day warranty on logged bill
                           </p>
                         </div>
                         <button 
@@ -426,7 +455,7 @@ export default function BookingPage({ onAddBooking, bookings, onCompletePayment,
                           className="w-full md:w-auto shrink-0 bg-gradient-to-r from-blue-600 to-blue-700 hover:from-blue-700 hover:to-blue-800 text-white font-black uppercase text-[11px] tracking-widest px-8 py-5 rounded-2xl transition-all shadow-xl shadow-blue-600/30 active:scale-95 flex items-center justify-center gap-3 animate-pulse"
                         >
                           <i className="fa-solid fa-credit-card text-lg"></i>
-                          Pay ₹99 Token Now
+                          Pay ₹{activeTokenAmount} Token Now
                         </button>
                       </div>
                     </div>
@@ -437,13 +466,12 @@ export default function BookingPage({ onAddBooking, bookings, onCompletePayment,
                       <div className="relative z-10">
                         <p className="text-[8px] font-black text-emerald-500 uppercase tracking-widest mb-1">Ranchi Dispatch Link</p>
                         {(() => {
-                          const waMessage = `Hi Cyclarix Ranchi! I have just booked a technician and paid the token money. Here are the details:\n\n📝 Booking ID: ${activeBooking.id}\n👤 Name: ${activeBooking.customerName}\n📞 Phone: ${activeBooking.customerPhone}\n🛠️ Service: ${activeBooking.serviceType}\n📍 Address: ${activeBooking.address}\n📅 Time Slot: ${activeBooking.timeSlot}\n\nPlease dispatch a verified technician to my address within 60 minutes!\n\n🔗 Tech Dispatch Link: https://www.cyclarix.in/?tech_id=${activeBooking.id}`;
-                          const waLink = `https://wa.me/918340483779?text=${encodeURIComponent(waMessage)}`;
+                          const waLink = buildWhatsAppDispatchLink(activeBooking);
                           return (
                             <div className="space-y-4">
-                              <h4 className="text-xl font-bold leading-snug">🎉 Token Paid Successfully!</h4>
+                              <h4 className="text-xl font-bold leading-snug">🎉 ₹{activeTokenAmount} Token Paid!</h4>
                               <p className="text-xs text-slate-300 font-semibold leading-relaxed">
-                                Your hyperlocal service ticket is verified. To dispatch our closest technician to your address **within 60 minutes**, click below to send your receipt directly via WhatsApp.
+                                Your service ticket is confirmed. Click below to dispatch the nearest technician within <strong>60 minutes</strong> via WhatsApp. Your <strong>30-day service warranty</strong> activates when your final bill is logged on Cyclarix.
                               </p>
                               <div className="pt-2">
                                 <a 
@@ -492,12 +520,24 @@ export default function BookingPage({ onAddBooking, bookings, onCompletePayment,
                       <span className="font-bold text-slate-500 uppercase tracking-wider text-[9px]">Scheduled Slot</span>
                       <span className="font-black text-blue-900">{activeBooking.timeSlot}</span>
                     </div>
+                    <div className="flex justify-between items-center text-xs pb-2.5 border-b border-slate-100">
+                      <span className="font-bold text-slate-500 uppercase tracking-wider text-[9px]">
+                        {activeBooking.finalPrice ? 'Logged Final Bill' : 'Estimated Base Fee'}
+                      </span>
+                      <span className="font-black text-emerald-600">₹{activeFinalTotal}{activeBooking.finalPrice ? '' : '*'}</span>
+                    </div>
                     <div className="flex justify-between items-center text-xs pt-1">
-                      <span className="font-bold text-slate-500 uppercase tracking-wider text-[9px]">Estimated Base Fee</span>
-                      <span className="font-black text-emerald-600">₹{activeBooking.price}*</span>
+                      <span className="font-bold text-slate-500 uppercase tracking-wider text-[9px]">Booking Token</span>
+                      <span className="font-black text-blue-900">
+                        ₹{activeTokenAmount} {activeBooking.tokenPaid ? '(Paid)' : '(Due to Dispatch)'}
+                      </span>
                     </div>
                   </div>
-                  <p className="text-[8px] font-bold text-slate-400 mt-3 text-right">*Final cost depends on required parts & labor.</p>
+                  <p className="text-[9px] font-bold text-slate-500 mt-3 text-right">
+                    {activeBooking.warrantyActivated || activeBooking.paymentStatus === 'Paid'
+                      ? '🛡️ 30-Day Service Warranty Active'
+                      : '*30-day warranty activates once final bill is logged on Cyclarix.'}
+                  </p>
                 </div>
 
                 {/* Billing Checkout & Payment UI */}
@@ -506,19 +546,23 @@ export default function BookingPage({ onAddBooking, bookings, onCompletePayment,
                     !activeBooking.tokenPaid ? (
                       <div className="bg-slate-50 border border-slate-200 rounded-3xl p-8 text-center">
                         <i className="fa-solid fa-lock text-slate-300 text-4xl mb-4 block"></i>
-                        <h4 className="text-slate-500 font-black uppercase text-xs tracking-widest">Awaiting Token Payment</h4>
-                        <p className="text-xs text-slate-400 font-semibold mt-2">Please pay the ₹99 token fee using the button above to unlock dispatch.</p>
+                        <h4 className="text-slate-500 font-black uppercase text-xs tracking-widest">Awaiting ₹{activeTokenAmount} Token Payment</h4>
+                        <p className="text-xs text-slate-400 font-semibold mt-2">Please pay the ₹{activeTokenAmount} token fee using the button above to unlock dispatch.</p>
                         <p className="text-[10px] font-black text-slate-500 uppercase tracking-widest mt-3">
-                          *Inspection fee is fully adjusted in final repair bill
+                          *Token fee is fully adjusted in final repair bill
                         </p>
                       </div>
                     ) : (
                       <div className="bg-amber-50 border border-amber-100 rounded-3xl p-6">
                         <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-4">
                           <div>
-                            <p className="text-[8px] font-black text-amber-800 uppercase tracking-widest">Estimated Remaining Balance</p>
-                            <h4 className="text-2xl font-black text-slate-900">₹{activeBooking.price - 99}</h4>
-                            <p className="text-[10px] text-slate-500 font-bold mt-1">*Final bill depends on parts & labor</p>
+                            <p className="text-[8px] font-black text-amber-800 uppercase tracking-widest">
+                              {activeBooking.finalPrice ? 'Final Remaining Balance' : 'Estimated Remaining Balance'}
+                            </p>
+                            <h4 className="text-2xl font-black text-slate-900">₹{activeRemainingBalance}</h4>
+                            <p className="text-[10px] text-slate-500 font-bold mt-1">
+                              After ₹{activeTokenAmount} token deduction • Official bill activates 30-day warranty
+                            </p>
                           </div>
                           <button 
                             onClick={handleRemainingPayment}
@@ -527,13 +571,13 @@ export default function BookingPage({ onAddBooking, bookings, onCompletePayment,
                             <i className="fa-solid fa-credit-card"></i> Pay Remaining
                           </button>
                         </div>
-                        <p className="text-xs font-semibold text-amber-700">Token paid! You can pay the remaining balance digitally via Razorpay.</p>
+                        <p className="text-xs font-semibold text-amber-700">₹{activeTokenAmount} token paid! Pay the remaining balance online via Razorpay or directly to the technician once the bill is logged.</p>
                       </div>
                     )
                   ) : (
                     <div className="bg-emerald-50 border border-emerald-100 rounded-3xl p-6 mb-6 text-emerald-800">
-                      <h4 className="font-bold text-sm mb-1 uppercase tracking-tight"><i className="fa-solid fa-circle-check mr-2 text-emerald-600"></i> Payment Confirmed!</h4>
-                      <p className="text-xs font-semibold">Bill amount ₹{activeBooking.price} paid successfully. Thank you for booking with Cyclarix!</p>
+                      <h4 className="font-bold text-sm mb-1 uppercase tracking-tight"><i className="fa-solid fa-circle-check mr-2 text-emerald-600"></i> Payment Confirmed • 30-Day Warranty Active!</h4>
+                      <p className="text-xs font-semibold">Bill amount ₹{activeFinalTotal} settled (₹{activeTokenAmount} token adjusted). Thank you for booking with Cyclarix!</p>
                     </div>
                   )}
 
@@ -725,7 +769,7 @@ export default function BookingPage({ onAddBooking, bookings, onCompletePayment,
               <div className="flex justify-between items-center text-xs pt-2 border-t border-slate-200">
                 <span className="font-bold text-slate-500 uppercase tracking-wider text-[9px]">Amount Payable</span>
                 <span className="font-black text-emerald-600 text-lg">
-                  ₹{sandboxPaymentType === 'token' ? 99 : activeBooking.price - 99}
+                  ₹{sandboxPaymentType === 'token' ? activeTokenAmount : Math.max(0, activeFinalTotal - activeTokenAmount)}
                 </span>
               </div>
             </div>
@@ -745,19 +789,13 @@ export default function BookingPage({ onAddBooking, bookings, onCompletePayment,
                   setSandboxPaymentType(null);
                   if (isToken) {
                     if (onTokenPaymentSuccess) {
-                      onTokenPaymentSuccess(activeBooking.id);
+                      onTokenPaymentSuccess(activeBooking.id, activeTokenAmount);
                     }
-                    alert('Mock Payment successful! Token money paid.');
-                    
-                    // Construct pre-filled WhatsApp dispatch text
-                    const waMessage = `Hi Cyclarix Ranchi! I have just booked a technician and paid the token money. Here are the details:\n\n📝 Booking ID: ${activeBooking.id}\n👤 Name: ${activeBooking.customerName}\n📞 Phone: ${activeBooking.customerPhone}\n🛠️ Service: ${activeBooking.serviceType}\n📍 Address: ${activeBooking.address}\n📅 Time Slot: ${activeBooking.timeSlot}\n\nPlease dispatch a verified technician to my address within 60 minutes!\n\n🔗 Tech Dispatch Link: https://www.cyclarix.in/?tech_id=${activeBooking.id}`;
-                    const waLink = `https://wa.me/918340483779?text=${encodeURIComponent(waMessage)}`;
-                    
-                    // Auto-redirect to WhatsApp
-                    window.open(waLink, '_blank');
+                    alert(`Mock Payment successful! ₹${activeTokenAmount} token paid.`);
+                    window.open(buildWhatsAppDispatchLink({ ...activeBooking, tokenPaid: true, tokenAmount: activeTokenAmount }), '_blank');
                   } else {
                     onCompletePayment(activeBooking.id);
-                    alert('Mock Payment successful! Bill is fully paid.');
+                    alert('Mock Payment successful! Bill is fully paid and 30-day warranty is active.');
                   }
                 }}
                 className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-black uppercase text-xs tracking-widest py-4 rounded-xl shadow-lg transition-colors cursor-pointer flex items-center justify-center gap-2"

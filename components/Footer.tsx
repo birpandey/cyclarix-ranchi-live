@@ -39,10 +39,9 @@ const Footer: React.FC<FooterProps> = ({ currentTab, onTabChange }) => {
               <ul className="space-y-4 text-slate-300 text-sm font-bold">
                 <li><a href="#home" onClick={(e) => handleLinkClick('home', e)} className="hover:text-emerald-400 transition-colors">Homepage</a></li>
                 <li><a href="#booking" onClick={(e) => handleLinkClick('booking', e)} className="hover:text-emerald-400 transition-colors">Book 60-Min Technician</a></li>
-                <li><a href="#refurbished" onClick={(e) => handleLinkClick('refurbished', e)} className="hover:text-emerald-400 transition-colors">Refurbished Showcase</a></li>
-                <li><a href="#ewaste" onClick={(e) => handleLinkClick('ewaste', e)} className="hover:text-emerald-400 transition-colors">Schedule E-Waste pickup</a></li>
                 <li><a href="#about" onClick={(e) => handleLinkClick('about', e)} className="hover:text-emerald-400 transition-colors">About & Contact Details</a></li>
-                <li><a href={`https://wa.me/918340483779?text=${collabMessage}`} target="_blank" rel="noreferrer" className="text-emerald-400 hover:text-emerald-300 cursor-pointer">Become Partner / Collaborator</a></li>
+                <li className="text-slate-500 text-xs uppercase tracking-wider">Refurbished Store & E-Waste (Coming Soon)</li>
+                <li><a href={`https://wa.me/918340483779?text=${collabMessage}`} target="_blank" rel="noreferrer" className="text-emerald-400 hover:text-emerald-300 cursor-pointer">Join as Ranchi Technician / Partner</a></li>
               </ul>
             </nav>
           </div>

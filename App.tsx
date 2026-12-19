@@ -8,6 +8,7 @@ import EWastePage from './components/EWastePage.tsx';
 import ContactAbout from './components/ContactAbout.tsx';
 import TechUpdatePage from './components/TechUpdatePage.tsx';
 import { Booking, EWastePickup, StockItem, RentalItem } from './types.ts';
+import { SERVICES_CATALOG } from './utils/pricing.ts';
 import { 
   subscribeToBookings, 
   subscribeToEWaste, 
@@ -20,6 +21,7 @@ import {
 
 const App: React.FC = () => {
   const [currentTab, setCurrentTab] = useState<string>('home');
+  const [preselectedService, setPreselectedService] = useState<string | null>(null);
   const [bookings, setBookings] = useState<Booking[]>([]);
   const [ewastePickups, setEwastePickups] = useState<EWastePickup[]>([]);
   const [stockItems, setStockItems] = useState<StockItem[]>([]);
@@ -69,15 +71,15 @@ const App: React.FC = () => {
 
   const handleCompletePayment = async (bookingId: string) => {
     try {
-      await updateBooking(bookingId, { paymentStatus: 'Paid' });
+      await updateBooking(bookingId, { paymentStatus: 'Paid', warrantyActivated: true });
     } catch (e) {
       console.error("Failed to update payment status:", e);
     }
   };
 
-  const handleTokenPaymentSuccess = async (bookingId: string) => {
+  const handleTokenPaymentSuccess = async (bookingId: string, tokenAmount: number) => {
     try {
-      await updateBooking(bookingId, { tokenPaid: true, tokenAmount: 99 });
+      await updateBooking(bookingId, { tokenPaid: true, tokenAmount });
     } catch (e) {
       console.error("Failed to update token payment status:", e);
     }
@@ -236,32 +238,28 @@ const App: React.FC = () => {
                 </div>
 
                 <div className="grid grid-cols-2 md:grid-cols-4 gap-6">
-                  {[
-                    { name: 'AC Inspection & Repair in Ranchi', icon: 'fa-snowflake', desc: 'Professional AC repair, gas filling & cooling diagnosis', color: 'text-sky-500' },
-                    { name: 'Refrigerator Inspection & Repair', icon: 'fa-snowflake', desc: 'Cooling issues, gas leakage & compressor faults', color: 'text-indigo-500' },
-                    { name: 'Washing Machine Inspection & Repair', icon: 'fa-soap', desc: 'Doorstep repair for semi/fully automatic machines', color: 'text-emerald-500' },
-                    { name: 'RO Service & Inspection', icon: 'fa-filter', desc: 'RO installation, filter replacement & repair', color: 'text-cyan-500' },
-                    { name: 'TV Inspection & Repair', icon: 'fa-tv', desc: 'LED/Smart TV screen & motherboard fix', color: 'text-blue-500' },
-                    { name: 'Electrician Services', icon: 'fa-bolt', desc: 'Wiring, fan repair, switchboards & installation', color: 'text-amber-500' },
-                    { name: 'Microwave Inspection & Repair', icon: 'fa-microchip', desc: 'Touch pad & magnetron overhaul', color: 'text-purple-500' },
-                    { name: 'Appliance Installation', icon: 'fa-screwdriver-wrench', desc: 'Safe wall mount & plumbing alignment', color: 'text-rose-500' },
-                    { name: 'Annual Maintenance (AMC)', icon: 'fa-shield-halved', desc: 'Coming Soon! Year-round protection.', color: 'text-amber-600' },
-                    { name: 'E-Waste Aggregator', icon: 'fa-recycle', desc: 'Disposal & instant reward points', color: 'text-emerald-600' }
-                  ].map(srv => (
+                  {SERVICES_CATALOG.map(srv => (
                     <button
                       key={srv.name}
                       onClick={() => {
-                        setCurrentTab(srv.name === 'E-Waste Aggregator' ? 'ewaste' : 'booking');
+                        setPreselectedService(srv.name);
+                        setCurrentTab('booking');
                         window.scrollTo({ top: 0, behavior: 'smooth' });
                       }}
-                      className="p-6 bg-white rounded-[2rem] border border-slate-200 text-left hover:border-blue-900 hover:shadow-xl transition-all duration-300 group flex flex-col justify-between h-40 cursor-pointer"
+                      className="p-6 bg-white rounded-[2rem] border border-slate-200 text-left hover:border-blue-900 hover:shadow-xl transition-all duration-300 group flex flex-col justify-between min-h-[11rem] cursor-pointer"
                     >
-                      <div className="w-12 h-12 rounded-xl bg-slate-50 flex items-center justify-center text-xl shrink-0 group-hover:bg-blue-900 group-hover:text-white transition-all shadow-inner">
-                        <i className={`fa-solid ${srv.icon} ${srv.color} group-hover:text-white`}></i>
+                      <div className="flex items-start justify-between gap-2 w-full">
+                        <div className="w-12 h-12 rounded-xl bg-slate-50 flex items-center justify-center text-xl shrink-0 group-hover:bg-blue-900 group-hover:text-white transition-all shadow-inner">
+                          <i className={`fa-solid ${srv.icon} ${srv.color || 'text-blue-600'} group-hover:text-white`}></i>
+                        </div>
+                        <span className="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-100 text-[9px] font-black uppercase tracking-wider">
+                          ₹{srv.tokenAmount} Token
+                        </span>
                       </div>
-                      <div>
+                      <div className="mt-3">
                         <h4 className="font-bold text-slate-900 text-sm leading-tight group-hover:text-blue-900 transition-colors">{srv.name}</h4>
-                        <p className="text-[10px] text-slate-400 font-semibold mt-1 leading-snug">{srv.desc}</p>
+                        <p className="text-[10px] text-slate-400 font-semibold mt-1 leading-snug">{srv.homeDesc || srv.desc}</p>
+                        <p className="text-[10px] font-black text-blue-900 uppercase tracking-wider mt-2">Starts ₹{srv.basePrice}</p>
                       </div>
                     </button>
                   ))}
@@ -269,68 +267,65 @@ const App: React.FC = () => {
               </div>
             </section>
 
-            {/* AMC PROTECT PROGRAM */}
+            {/* TRANSPARENT TOKEN & 30-DAY WARRANTY */}
             <section className="py-24 border-b border-slate-100/50 relative overflow-hidden">
-              <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-full h-full max-w-4xl max-h-96 bg-amber-200/20 rounded-full blur-[100px] -z-10 pointer-events-none"></div>
               <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-                <div className="bg-gradient-to-r from-slate-900 to-slate-800 rounded-[2.5rem] p-8 md:p-16 flex flex-col lg:flex-row items-center justify-between gap-12 shadow-2xl border border-amber-500/20 relative overflow-hidden">
-                  
-                  {/* Background Accents */}
-                  <div className="absolute -right-20 -top-20 w-80 h-80 bg-amber-500/20 rounded-full blur-3xl pointer-events-none"></div>
+                <div className="bg-gradient-to-r from-slate-900 to-slate-800 rounded-[2.5rem] p-8 md:p-16 flex flex-col lg:flex-row items-center justify-between gap-12 shadow-2xl border border-emerald-500/20 relative overflow-hidden">
+                  <div className="absolute -right-20 -top-20 w-80 h-80 bg-emerald-500/15 rounded-full blur-3xl pointer-events-none"></div>
                   
                   <div className="max-w-2xl relative z-10 text-white">
-                    <span className="inline-block px-4 py-1.5 bg-amber-500/20 text-amber-400 rounded-full text-[10px] font-black uppercase tracking-widest mb-6 border border-amber-500/30">
-                      <i className="fa-solid fa-shield-halved mr-1.5"></i> Year-Round Protection
+                    <span className="inline-block px-4 py-1.5 bg-emerald-500/20 text-emerald-400 rounded-full text-[10px] font-black uppercase tracking-widest mb-6 border border-emerald-500/30">
+                      <i className="fa-solid fa-shield-halved mr-1.5"></i> 30-Day Service Warranty
                     </span>
                     <h3 className="text-3xl md:text-5xl font-black uppercase tracking-tighter mb-4 leading-tight">
-                      Cyclarix <span className="text-amber-400">AMC Protect</span>
+                      Book With <span className="text-emerald-400">₹49 to ₹99</span> Token
                     </h3>
                     <p className="text-slate-300 font-medium text-sm md:text-base leading-relaxed mb-8">
-                      Stop worrying about sudden breakdowns. Subscribe to our Annual Maintenance Contracts for ACs, RO purifiers, and home appliances. Enjoy priority 60-minute dispatch, free routine servicing, and 100% parts coverage all year.
+                      Pay only a small category-matched booking token (100% adjusted in your final repair bill). Pay the remaining balance after inspection, and activate your 30-day warranty when your final bill is logged on Cyclarix.
                     </p>
                     
                     <div className="flex flex-wrap gap-4 mb-8">
                       <div className="flex items-center gap-2 bg-white/5 border border-white/10 px-4 py-2 rounded-xl">
                         <i className="fa-solid fa-check text-emerald-400 text-sm"></i>
-                        <span className="text-[10px] font-bold uppercase tracking-wider text-slate-200">Zero Visit Fees</span>
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-slate-200">₹49–₹99 Token Adjusted in Bill</span>
                       </div>
                       <div className="flex items-center gap-2 bg-white/5 border border-white/10 px-4 py-2 rounded-xl">
                         <i className="fa-solid fa-check text-emerald-400 text-sm"></i>
-                        <span className="text-[10px] font-bold uppercase tracking-wider text-slate-200">Free Spare Parts</span>
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-slate-200">30-Day Official Warranty</span>
                       </div>
                       <div className="flex items-center gap-2 bg-white/5 border border-white/10 px-4 py-2 rounded-xl">
                         <i className="fa-solid fa-check text-emerald-400 text-sm"></i>
-                        <span className="text-[10px] font-bold uppercase tracking-wider text-slate-200">Priority Dispatch</span>
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-slate-200">60-Min Ranchi Dispatch</span>
                       </div>
                     </div>
 
                     <button 
-                      disabled
-                      className="bg-slate-800 text-slate-400 border border-slate-700 px-8 py-4 rounded-xl font-black uppercase text-xs tracking-widest cursor-not-allowed flex items-center gap-3 opacity-80"
+                      onClick={() => { setCurrentTab('booking'); window.scrollTo({ top: 0, behavior: 'smooth' }); }}
+                      className="bg-emerald-500 hover:bg-emerald-400 text-slate-950 px-8 py-4 rounded-xl font-black uppercase text-xs tracking-widest transition-all shadow-lg cursor-pointer inline-flex items-center gap-3"
                     >
-                      <i className="fa-solid fa-lock"></i>
-                      Launching Soon
+                      <i className="fa-solid fa-bolt"></i>
+                      Book Verified Technician
                     </button>
                   </div>
                   
                   <div className="shrink-0 relative z-10 w-full max-w-xs">
                     <div className="bg-slate-900 border border-slate-700 rounded-3xl p-6 shadow-2xl relative">
-                      <div className="absolute -top-4 -right-4 bg-gradient-to-r from-emerald-400 to-emerald-500 text-emerald-950 text-[10px] font-black uppercase px-3 py-1.5 rounded-xl shadow-lg transform rotate-3">
-                        Most Popular
-                      </div>
-                      <div className="flex justify-between items-center mb-6">
-                        <h4 className="font-black text-white text-lg">Complete Home</h4>
-                        <i className="fa-solid fa-house-chimney-crack text-amber-400 text-2xl"></i>
-                      </div>
-                      <div className="mb-6">
-                        <p className="text-3xl font-black text-white">₹3,999<span className="text-sm font-bold text-slate-400">/yr</span></p>
-                        <p className="text-[10px] text-slate-400 uppercase tracking-widest font-bold mt-1">Covers 3 Appliances</p>
-                      </div>
-                      <ul className="space-y-3">
-                        <li className="flex gap-2 text-xs text-slate-300 font-semibold"><i className="fa-solid fa-arrow-right text-amber-400 mt-0.5 text-[10px]"></i> Unlimited Repairs</li>
-                        <li className="flex gap-2 text-xs text-slate-300 font-semibold"><i className="fa-solid fa-arrow-right text-amber-400 mt-0.5 text-[10px]"></i> 2 Free Maintenances</li>
-                        <li className="flex gap-2 text-xs text-slate-300 font-semibold"><i className="fa-solid fa-arrow-right text-amber-400 mt-0.5 text-[10px]"></i> 24/7 Helpline Access</li>
+                      <h4 className="font-black text-white text-sm uppercase tracking-wider mb-4">Booking Token Tiers</h4>
+                      <ul className="space-y-3 text-xs">
+                        <li className="flex justify-between items-center bg-white/5 px-3 py-2.5 rounded-xl">
+                          <span className="text-slate-300 font-semibold">Electrician, Microwave, Fridge</span>
+                          <span className="text-emerald-400 font-black">₹49</span>
+                        </li>
+                        <li className="flex justify-between items-center bg-white/5 px-3 py-2.5 rounded-xl">
+                          <span className="text-slate-300 font-semibold">RO, Washing Machine, TV</span>
+                          <span className="text-emerald-400 font-black">₹79</span>
+                        </li>
+                        <li className="flex justify-between items-center bg-white/5 px-3 py-2.5 rounded-xl">
+                          <span className="text-slate-300 font-semibold">AC Repair & Installation</span>
+                          <span className="text-emerald-400 font-black">₹99</span>
+                        </li>
                       </ul>
+                      <p className="text-[10px] text-slate-400 font-semibold mt-4 text-center">Token is deducted from your final repair bill.</p>
                     </div>
                   </div>
                 </div>
@@ -435,35 +430,32 @@ const App: React.FC = () => {
               </div>
             </section>
 
-            {/* EXCHANGE OLD APPLIANCES */}
+            {/* RANCHI SERVICE ZONES */}
             <section className="py-24 bg-white border-b border-slate-100/50">
               <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-                <div className="bg-emerald-50/50 border border-emerald-100 rounded-[2.5rem] p-8 md:p-16 flex flex-col lg:flex-row items-center justify-between gap-12 relative overflow-hidden">
-                  <div className="absolute right-0 top-0 w-80 h-80 bg-emerald-200/10 rounded-full blur-3xl"></div>
+                <div className="bg-blue-50/60 border border-blue-100 rounded-[2.5rem] p-8 md:p-16 flex flex-col lg:flex-row items-center justify-between gap-12 relative overflow-hidden">
                   <div className="max-w-2xl relative z-10">
-                    <span className="inline-block px-3 py-1 bg-emerald-100 text-emerald-800 rounded-full text-[9px] font-black uppercase tracking-widest mb-4">
-                      Exchange Value Program
+                    <span className="inline-block px-3 py-1 bg-blue-100 text-blue-900 rounded-full text-[9px] font-black uppercase tracking-widest mb-4">
+                      60-Minute Ranchi Coverage
                     </span>
                     <h3 className="text-3xl md:text-4xl font-black text-slate-900 uppercase tracking-tighter mb-4 leading-tight">
-                      Discard Obsolete Tech & Exchange for <span className="text-emerald-700">Cyclarix Store Credits</span>
+                      Fast Doorstep Dispatch Across <span className="text-blue-900">Ranchi Localities</span>
                     </h3>
                     <p className="text-slate-600 font-semibold text-xs md:text-sm leading-relaxed mb-6">
-                      Schedule a doorstep pick up of dead or discarded electronics. Our recycling aggregators will inspect them, credit cashback points instantly, and grant special Cyclarix coupons which you can redeem while renting or buying high-grade refurbished office assets!
+                      Technicians stationed near Lalpur, Bariatu, Morabadi, Kanke Road, Doranda, Harmu, Kokar, Hatia, and Pandra so you get verified repair help fast.
                     </p>
                     <button 
-                      onClick={() => { setCurrentTab('ewaste'); window.scrollTo({ top: 0, behavior: 'smooth' }); }}
-                      className="bg-slate-900 text-white px-8 py-4 rounded-xl font-black uppercase text-[10px] tracking-widest hover:bg-slate-800 transition-all cursor-pointer shadow-lg"
+                      onClick={() => { setCurrentTab('booking'); window.scrollTo({ top: 0, behavior: 'smooth' }); }}
+                      className="bg-blue-900 text-white px-8 py-4 rounded-xl font-black uppercase text-[10px] tracking-widest hover:bg-blue-800 transition-all cursor-pointer shadow-lg"
                     >
-                      Book Doorstep Recycling
+                      Schedule Repair Visit
                     </button>
                   </div>
-                  <div className="shrink-0 bg-white p-6 rounded-3xl shadow-lg border border-slate-200 text-center max-w-xs relative z-10">
-                    <div className="w-12 h-12 bg-emerald-600 text-white rounded-full flex items-center justify-center text-2xl mx-auto mb-4 animate-bounce">
-                      <i className="fa-solid fa-recycle"></i>
-                    </div>
-                    <h4 className="font-black text-slate-900 text-sm mb-1 uppercase tracking-tight">Est. Credits</h4>
-                    <p className="text-2xl font-black text-emerald-700">₹800 - ₹3,000</p>
-                    <p className="text-[9px] text-slate-400 font-bold uppercase tracking-wider mt-1">Granted per laptop / AC unit recycled</p>
+                  <div className="shrink-0 bg-white p-6 rounded-3xl shadow-lg border border-slate-200 max-w-xs w-full relative z-10">
+                    <h4 className="font-black text-slate-900 text-xs uppercase tracking-widest mb-3">Coming Soon</h4>
+                    <p className="text-xs text-slate-500 font-semibold leading-relaxed">
+                      Refurbished Store, Appliance Rentals, E-Waste Cashback Pickup, and Annual Maintenance Plans are launching soon while we focus 100% on Ranchi doorstep repairs.
+                    </p>
                   </div>
                 </div>
               </div>
@@ -512,6 +504,7 @@ const App: React.FC = () => {
             onCompletePayment={handleCompletePayment}
             onTokenPaymentSuccess={handleTokenPaymentSuccess}
             onSubmitReview={handleSubmitReview}
+            preselectedService={preselectedService}
           />
         )}
 

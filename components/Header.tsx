@@ -18,8 +18,6 @@ const Header: React.FC<HeaderProps> = ({ currentTab, onTabChange }) => {
   const navLinks = [
     { id: 'home', name: 'Home' },
     { id: 'booking', name: 'Book Service' },
-    { id: 'refurbished', name: 'Refurbished Store' },
-    { id: 'ewaste', name: 'E-Waste Pickup' },
     { id: 'about', name: 'About & Contact' }
   ];
 

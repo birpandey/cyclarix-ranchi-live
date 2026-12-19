@@ -48,8 +48,13 @@ export interface Booking {
   paymentMethod?: 'UPI' | 'Cash' | 'Card';
   paymentStatus: 'Pending' | 'Paid';
   price: number;
+  finalPrice?: number;
+  laborAmount?: number;
+  partsCost?: number;
   tokenPaid?: boolean;
   tokenAmount?: number;
+  warrantyActivated?: boolean;
+  settlementStatus?: 'Pending' | 'Settled';
   rating?: number;
   review?: string;
   createdAt: string;

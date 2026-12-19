@@ -107,10 +107,13 @@ const getLocalFallbackBookings = (): Booking[] => {
 const saveLocalFallbackBooking = (booking: Booking) => {
   try {
     const bookings = getLocalFallbackBookings();
-    if (!bookings.some(b => b.id === booking.id)) {
+    const idx = bookings.findIndex(b => b.id === booking.id);
+    if (idx >= 0) {
+      bookings[idx] = { ...bookings[idx], ...booking };
+    } else {
       bookings.unshift(booking);
-      localStorage.setItem('cyclarix_fallback_bookings', JSON.stringify(bookings));
     }
+    localStorage.setItem('cyclarix_fallback_bookings', JSON.stringify(bookings));
   } catch (e) {
     console.error("Local storage save failed:", e);
   }
@@ -119,7 +122,10 @@ const saveLocalFallbackBooking = (booking: Booking) => {
 const updateLocalFallbackBooking = (bookingId: string, updates: Partial<Booking>) => {
   try {
     const bookings = getLocalFallbackBookings();
-    const updated = bookings.map(b => b.id === bookingId ? { ...b, ...updates } : b);
+    const exists = bookings.some(b => b.id === bookingId);
+    const updated = exists
+      ? bookings.map(b => (b.id === bookingId ? { ...b, ...updates } : b))
+      : [{ id: bookingId, ...updates } as Booking, ...bookings];
     localStorage.setItem('cyclarix_fallback_bookings', JSON.stringify(updated));
   } catch (e) {
     console.error("Local storage update failed:", e);
@@ -193,31 +199,36 @@ if (db) {
  * Subscribe to customer Booking tickets in Real-Time
  */
 export function subscribeToBookings(onUpdate: (bookings: Booking[]) => void): () => void {
+  bookingListeners.add(onUpdate);
   if (db) {
-    return onSnapshot(collection(db, 'cyclarix_bookings'), (snap) => {
+    const unsubFirestore = onSnapshot(collection(db, 'cyclarix_bookings'), (snap) => {
       const dbBookings: Booking[] = [];
       snap.forEach(d => {
         dbBookings.push(d.data() as Booking);
       });
-      
+
       const fallbacks = getLocalFallbackBookings();
-      const merged = [...dbBookings];
+      const byId = new Map<string, Booking>();
+      dbBookings.forEach(b => byId.set(b.id, b));
       fallbacks.forEach(fb => {
-        if (!merged.some(dbb => dbb.id === fb.id)) {
-          merged.push(fb);
-        }
+        const existing = byId.get(fb.id);
+        byId.set(fb.id, existing ? { ...existing, ...fb } : fb);
       });
 
-      // Sort bookings with newest at the top
+      const merged = Array.from(byId.values());
       merged.sort((a, b) => b.id.localeCompare(a.id));
+      sandboxBookings = merged;
       onUpdate(merged);
     }, (error) => {
-      console.warn("Firestore subscription failed, falling back entirely to local sandbox:", error);
-      bookingListeners.add(onUpdate);
+      console.warn("Firestore subscription failed, falling back to local storage:", error);
       onUpdate([...sandboxBookings]);
     });
+
+    return () => {
+      bookingListeners.delete(onUpdate);
+      unsubFirestore();
+    };
   } else {
-    bookingListeners.add(onUpdate);
     onUpdate([...sandboxBookings]);
     return () => {
       bookingListeners.delete(onUpdate);
@@ -255,19 +266,18 @@ export function subscribeToEWaste(onUpdate: (pickups: EWastePickup[]) => void): 
  * Create a new service booking document
  */
 export async function addBooking(booking: Booking): Promise<void> {
+  saveLocalFallbackBooking(booking);
+  if (!sandboxBookings.some(b => b.id === booking.id)) {
+    sandboxBookings.unshift(booking);
+  }
+  triggerBookingListeners();
+
   if (db) {
     try {
       await setDoc(doc(db, 'cyclarix_bookings', booking.id), booking);
-      saveLocalFallbackBooking(booking); // Also keep copy locally
     } catch (error) {
-      console.warn("Firebase write failed, falling back to local storage:", error);
-      sandboxBookings.unshift(booking);
-      triggerBookingListeners();
-      saveLocalFallbackBooking(booking);
+      console.warn("Firebase write failed, kept in local storage:", error);
     }
-  } else {
-    sandboxBookings.unshift(booking);
-    triggerBookingListeners();
   }
 }
 
@@ -275,19 +285,16 @@ export async function addBooking(booking: Booking): Promise<void> {
  * Update an existing booking ticket (status, review, payments, technician assignments)
  */
 export async function updateBooking(bookingId: string, updates: Partial<Booking>): Promise<void> {
+  updateLocalFallbackBooking(bookingId, updates);
+  sandboxBookings = sandboxBookings.map(b => b.id === bookingId ? { ...b, ...updates } : b);
+  triggerBookingListeners();
+
   if (db) {
     try {
       await updateDoc(doc(db, 'cyclarix_bookings', bookingId), updates);
-      updateLocalFallbackBooking(bookingId, updates); // Also update copy locally
     } catch (error) {
-      console.warn("Firebase update failed, falling back to local storage:", error);
-      sandboxBookings = sandboxBookings.map(b => b.id === bookingId ? { ...b, ...updates } : b);
-      triggerBookingListeners();
-      updateLocalFallbackBooking(bookingId, updates);
+      console.warn("Firebase update failed, kept in local storage:", error);
     }
-  } else {
-    sandboxBookings = sandboxBookings.map(b => b.id === bookingId ? { ...b, ...updates } : b);
-    triggerBookingListeners();
   }
 }
 
