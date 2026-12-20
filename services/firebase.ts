@@ -166,44 +166,14 @@ export async function seedDatabaseIfEmpty() {
 
 
 /**
- * Subscribe to customer Booking tickets in Real-Time
+ * Subscribe to local/server-synced customer booking tickets without bulk-reading Firestore PII.
  */
 export function subscribeToBookings(onUpdate: (bookings: Booking[]) => void): () => void {
   bookingListeners.add(onUpdate);
-  if (db) {
-    const unsubFirestore = onSnapshot(collection(db, 'cyclarix_bookings'), (snap) => {
-      const dbBookings: Booking[] = [];
-      snap.forEach(d => {
-        dbBookings.push(d.data() as Booking);
-      });
-
-      const fallbacks = getLocalFallbackBookings();
-      const byId = new Map<string, Booking>();
-      dbBookings.forEach(b => byId.set(b.id, b));
-      fallbacks.forEach(fb => {
-        const existing = byId.get(fb.id);
-        byId.set(fb.id, existing ? { ...existing, ...fb } : fb);
-      });
-
-      const merged = Array.from(byId.values());
-      merged.sort((a, b) => b.id.localeCompare(a.id));
-      sandboxBookings = merged;
-      onUpdate(merged);
-    }, (error) => {
-      console.warn("Firestore subscription failed, falling back to local storage:", error);
-      onUpdate([...sandboxBookings]);
-    });
-
-    return () => {
-      bookingListeners.delete(onUpdate);
-      unsubFirestore();
-    };
-  } else {
-    onUpdate([...sandboxBookings]);
-    return () => {
-      bookingListeners.delete(onUpdate);
-    };
-  }
+  onUpdate([...sandboxBookings]);
+  return () => {
+    bookingListeners.delete(onUpdate);
+  };
 }
 
 /**

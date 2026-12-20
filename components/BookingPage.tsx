@@ -91,6 +91,12 @@ export default function BookingPage({
     return localStorage.getItem('cyclarix_active_booking_id');
   });
 
+  useEffect(() => {
+    if (activeTrackingId) {
+      fetchBookingById(activeTrackingId);
+    }
+  }, [activeTrackingId]);
+
   // Phone Login States
   const [loginPhone, setLoginPhone] = useState('');
   const [loginError, setLoginError] = useState('');
