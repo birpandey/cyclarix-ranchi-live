@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { getServiceAccountConfig, getFirestoreDoc, patchFirestoreDoc } from './_lib/firestoreRest';
+import { getServiceAccountConfig, getFirestoreDoc, patchFirestoreDoc } from './_lib/firestoreRest.js';
 
 const COLLECTION = 'cyclarix_bookings';
 

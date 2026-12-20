@@ -5,7 +5,7 @@ import {
   setFirestoreDoc,
   patchFirestoreDoc,
   queryFirestoreByField,
-} from './_lib/firestoreRest';
+} from './_lib/firestoreRest.js';
 
 const COLLECTION = 'cyclarix_bookings';
 
