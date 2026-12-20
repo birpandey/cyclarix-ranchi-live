@@ -93,7 +93,8 @@ export default function BookingPage({
 
   useEffect(() => {
     if (activeTrackingId) {
-      fetchBookingById(activeTrackingId);
+      const localMatch = bookings.find(b => b.id === activeTrackingId);
+      fetchBookingById(activeTrackingId, localMatch?.techToken);
     }
   }, [activeTrackingId]);
 
@@ -470,7 +471,7 @@ export default function BookingPage({
           </div>
 
           {/* RIGHT: Live Tracking Dashboard */}
-          <div id="tracking-dashboard" className="lg:col-span-7 space-y-6">
+          <div id="tracking-dashboard" className="lg:col-span-7 space-y-6 scroll-mt-24">
             {activeBooking ? (
               <div className="bg-white p-8 md:p-12 rounded-[2.5rem] shadow-xl border border-slate-100 relative">
                 
@@ -761,7 +762,7 @@ export default function BookingPage({
                     </button>
                   </form>
 
-                  <div className="mt-6 pt-6 border-t border-slate-100">
+                  <div className="mt-6 pt-6 border-t border-slate-100 scroll-mt-24">
                     <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-3 text-center">Have a Booking ID?</p>
                     <form onSubmit={async (e) => {
                       e.preventDefault();

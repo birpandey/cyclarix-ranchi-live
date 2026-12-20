@@ -115,6 +115,35 @@ const ewasteListeners = new Set<(pickups: EWastePickup[]) => void>();
 const triggerBookingListeners = () => bookingListeners.forEach(cb => cb([...sandboxBookings]));
 const triggerEwasteListeners = () => ewasteListeners.forEach(cb => cb([...sandboxEWaste]));
 
+const mergeBookingPreservingLocalToken = (existing: Booking | undefined, incoming: Booking): Booking => {
+  if (existing?.techToken && !incoming.techToken) {
+    return {
+      ...existing,
+      ...incoming,
+      techToken: existing.techToken,
+      customerName: existing.customerName,
+      customerPhone: existing.customerPhone,
+      address: existing.address,
+    };
+  }
+  return existing ? { ...existing, ...incoming } : incoming;
+};
+
+const upsertSandboxBookings = (items: Booking[]) => {
+  if (items.length === 0) return;
+  let updated = [...sandboxBookings];
+  for (const item of items) {
+    const existing = updated.find(b => b.id === item.id);
+    const merged = mergeBookingPreservingLocalToken(existing, item);
+    saveLocalFallbackBooking(merged);
+    updated = existing
+      ? updated.map(b => (b.id === item.id ? merged : b))
+      : [merged, ...updated];
+  }
+  sandboxBookings = updated;
+  triggerBookingListeners();
+};
+
 // ----------------------------------------------------
 // 3. Smart Self-Seeding Database Initializer (Live Firebase)
 // ----------------------------------------------------
@@ -213,12 +242,7 @@ export async function fetchBookingById(bookingId: string, techToken?: string): P
     if (res.ok) {
       const data = await res.json();
       if (data?.booking) {
-        saveLocalFallbackBooking(data.booking);
-        const exists = sandboxBookings.some(b => b.id === data.booking.id);
-        sandboxBookings = exists
-          ? sandboxBookings.map(b => (b.id === data.booking.id ? { ...b, ...data.booking } : b))
-          : [data.booking, ...sandboxBookings];
-        triggerBookingListeners();
+        upsertSandboxBookings([data.booking as Booking]);
         return data.booking as Booking;
       }
     }
@@ -238,7 +262,7 @@ export async function fetchBookingsByPhone(phone10: string): Promise<Booking[]> 
     if (res.ok) {
       const data = await res.json();
       if (Array.isArray(data?.bookings)) {
-        data.bookings.forEach((b: Booking) => saveLocalFallbackBooking(b));
+        upsertSandboxBookings(data.bookings as Booking[]);
         return data.bookings as Booking[];
       }
     }
@@ -267,22 +291,14 @@ export async function addBooking(booking: Booking): Promise<Booking> {
       if (data?.booking) {
         savedBooking = data.booking as Booking;
       }
-      saveLocalFallbackBooking(savedBooking);
-      if (!sandboxBookings.some(b => b.id === savedBooking.id)) {
-        sandboxBookings.unshift(savedBooking);
-      }
-      triggerBookingListeners();
+      upsertSandboxBookings([savedBooking]);
       return savedBooking;
     }
   } catch {
     // Continue to Firestore SDK / local fallback
   }
 
-  saveLocalFallbackBooking(savedBooking);
-  if (!sandboxBookings.some(b => b.id === savedBooking.id)) {
-    sandboxBookings.unshift(savedBooking);
-  }
-  triggerBookingListeners();
+  upsertSandboxBookings([savedBooking]);
 
   if (db) {
     try {

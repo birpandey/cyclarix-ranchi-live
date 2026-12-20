@@ -22,8 +22,10 @@ export default function TechUpdatePage({ bookingId, techToken, bookings, ewasteP
   const booking = localBooking || remoteBooking;
   const ewaste = isEWaste ? ewastePickups.find(e => e.id.toLowerCase() === bookingId.toLowerCase()) : null;
 
+  const hasMatchingToken = Boolean(localBooking && (!techToken || localBooking.techToken === techToken));
+
   useEffect(() => {
-    if (isEWaste || localBooking) return;
+    if (isEWaste || hasMatchingToken) return;
     let active = true;
     setFetchingJob(true);
     fetchBookingById(bookingId, techToken).then((found) => {
@@ -33,7 +35,7 @@ export default function TechUpdatePage({ bookingId, techToken, bookings, ewasteP
       }
     });
     return () => { active = false; };
-  }, [bookingId, techToken, isEWaste, Boolean(localBooking)]);
+  }, [bookingId, techToken, isEWaste, hasMatchingToken]);
 
   const job: any = isEWaste ? ewaste : booking;
 
@@ -148,7 +150,7 @@ export default function TechUpdatePage({ bookingId, techToken, bookings, ewasteP
     );
   }
 
-  if (!isEWaste && booking?.techToken && booking.techToken !== techToken) {
+  if (!isEWaste && (!techToken || !booking?.techToken || booking.techToken !== techToken)) {
     return (
       <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
         <div className="bg-white p-8 rounded-3xl shadow-xl text-center max-w-sm w-full">

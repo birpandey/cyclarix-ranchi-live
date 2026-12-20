@@ -20,9 +20,50 @@ const SERVICE_PRICES: Record<string, { basePrice: number; tokenAmount: number }>
   'Appliance Installation': { basePrice: 449, tokenAmount: 99 },
 };
 
+function maskName(name: unknown): string {
+  const str = String(name || '').trim();
+  if (!str) return '';
+  return str
+    .split(/\s+/)
+    .map((part) => {
+      if (part.length <= 1) return part;
+      if (part.length === 2) return `${part[0]}•`;
+      return `${part[0]}${'•'.repeat(part.length - 2)}${part[part.length - 1]}`;
+    })
+    .join(' ');
+}
+
+function maskPhone(phone: unknown): string {
+  const str = String(phone || '').trim();
+  if (!str) return '';
+  if (str.length <= 4) return '••••';
+  return `${str.slice(0, 4)}••••••${str.slice(-2)}`;
+}
+
+function maskAddress(address: unknown): string {
+  const str = String(address || '').trim();
+  if (!str) return '';
+  const parts = str.split(',');
+  return parts
+    .map((part, index) => {
+      const trimmed = part.trim();
+      if (index === parts.length - 1 && trimmed.toLowerCase().includes('ranchi')) {
+        return trimmed;
+      }
+      if (trimmed.length <= 3) return '•••';
+      return `${trimmed.slice(0, 2)}${'•'.repeat(trimmed.length - 2)}`;
+    })
+    .join(', ');
+}
+
 function sanitizePublicBooking(booking: Record<string, unknown>): Record<string, unknown> {
   const { techToken: _hidden, ...rest } = booking;
-  return rest;
+  return {
+    ...rest,
+    customerName: maskName(rest.customerName),
+    customerPhone: maskPhone(rest.customerPhone),
+    address: maskAddress(rest.address),
+  };
 }
 
 export default async function handler(req: any, res: any) {
